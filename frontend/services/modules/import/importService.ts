@@ -34,6 +34,14 @@ export interface ImportAuditDto {
 export interface ImportAuditDetailDto extends ImportAuditDto {
   sourceOriginalFilename?: string | null;
   errors: ImportErrorDto[];
+  processedRecords: ImportProcessedRecordDto[];
+}
+
+export interface ImportProcessedRecordDto {
+  sourceRowNumber: number;
+  entityId: number;
+  displayName: string;
+  summary?: string | null;
 }
 
 // ===== Dry-run / confirmação por categoria =====

@@ -620,6 +620,7 @@ public sealed class IsmDbContext : DbContext
             builder.Property(a => a.RecordsFailed).IsRequired();
 
             builder.Property(a => a.LineageSerializedJson).HasMaxLength(4000);
+            builder.Property(a => a.ProcessedRecordsSerializedJson).HasColumnType("longtext");
 
             builder.HasIndex(a => new { a.RestaurantId, a.ReceivedAtUtc });
 

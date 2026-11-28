@@ -2,6 +2,7 @@ using ISM.Application.DTOs.DataImport;
 using ISM.Application.Interfaces.DataImport;
 using ISM.Domain.Modules.DataImport;
 using ISM.Domain.Interfaces;
+using System.Text.Json;
 
 namespace ISM.Application.Services.DataImport;
 
@@ -92,6 +93,9 @@ public sealed class ImportOrchestrator : IImportOrchestrator
                 SourceRowNumber = e.SourceRowNumber,
                 EntityKeyValue = e.EntityKeyValue,
                 ErrorMessage = e.ErrorMessage
-            }).ToArray());
+            }).ToArray(),
+            string.IsNullOrWhiteSpace(a.ProcessedRecordsSerializedJson)
+                ? []
+                : JsonSerializer.Deserialize<IReadOnlyList<ImportProcessedRecordDto>>(a.ProcessedRecordsSerializedJson) ?? []);
     }
 }

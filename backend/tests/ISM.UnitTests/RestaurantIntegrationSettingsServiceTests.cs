@@ -2,6 +2,7 @@ using ISM.Application.Interfaces.Telegram;
 using ISM.Application.Services.Restaurant;
 using ISM.Domain.Entities;
 using Microsoft.Extensions.Options;
+using System.Text.Json;
 
 namespace ISM.UnitTests;
 
@@ -35,6 +36,17 @@ public sealed class RestaurantIntegrationSettingsServiceTests
         Assert.Equal("client", restaurant!.IFoodClientId);
         Assert.Equal("secret", restaurant.IFoodClientSecret);
         Assert.Equal("merchant", restaurant.IFoodMerchantId);
+    }
+
+    [Fact]
+    public void SettingsDto_UsaNomeDePropriedadeEsperadoPeloFrontend()
+    {
+        var json = JsonSerializer.Serialize(new ISM.Application.DTOs.Restaurant.RestaurantIntegrationSettingsDto
+        {
+            IFoodEnabled = true
+        });
+
+        Assert.Contains("\"ifoodEnabled\":true", json, StringComparison.Ordinal);
     }
 
     [Fact]

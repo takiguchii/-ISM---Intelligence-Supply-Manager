@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { apiClientWithAuth } from "~/services/api/client";
 import PageHeader from "~/components/dashboard/PageHeader.vue";
 import KpiCard from "~/components/dashboard/KpiCard.vue";
@@ -105,7 +105,13 @@ const handleRefreshAll = () => {
   refreshIFoodStatus();
 };
 
+const refreshIFoodStatusOnFocus = () => {
+  if (document.visibilityState === "visible") void refreshIFoodStatus();
+};
+
 onMounted(async () => {
+  window.addEventListener("focus", refreshIFoodStatusOnFocus);
+  document.addEventListener("visibilitychange", refreshIFoodStatusOnFocus);
   // Verifica autenticação no cliente
   authStore.initFromStorage();
   if (!authStore.isAuthenticated) {
@@ -127,6 +133,11 @@ onMounted(async () => {
   await refreshIFoodStatus();
 
 
+});
+
+onUnmounted(() => {
+  window.removeEventListener("focus", refreshIFoodStatusOnFocus);
+  document.removeEventListener("visibilitychange", refreshIFoodStatusOnFocus);
 });
 </script>
 

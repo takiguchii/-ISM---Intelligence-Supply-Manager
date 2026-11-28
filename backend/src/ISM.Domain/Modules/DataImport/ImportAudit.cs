@@ -28,6 +28,7 @@ public sealed class ImportAudit
     public int RecordsFailed { get; set; }
 
     [MaxLength(4000)] public string? LineageSerializedJson { get; set; }
+    public string? ProcessedRecordsSerializedJson { get; set; }
     public DateTime? FinishedAtUtc { get; set; }
 
     public ICollection<ImportErrorLog> Errors { get; set; } = [];

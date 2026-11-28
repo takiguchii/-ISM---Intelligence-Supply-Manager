@@ -1114,6 +1114,9 @@ namespace ISM.Infrastructure.Data.Migrations
                         .HasMaxLength(4000)
                         .HasColumnType("varchar(4000)");
 
+                    b.Property<string>("ProcessedRecordsSerializedJson")
+                        .HasColumnType("longtext");
+
                     b.Property<DateTime>("ReceivedAtUtc")
                         .HasColumnType("datetime(6)");
 

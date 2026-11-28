@@ -5,6 +5,7 @@ using System.Text;
 using FluentAssertions;
 using ISM.Application.Security;
 using ISM.Application.DTOs.DataImport;
+using ISM.Application.Interfaces.DataImport;
 using ISM.Infrastructure.Data.Context;
 using ISM.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -36,6 +37,31 @@ public sealed class ProductImportTests : IClassFixture<FoundationWebApplicationF
         var db = scope.ServiceProvider.GetRequiredService<IsmDbContext>();
         (await db.Suppliers.IgnoreQueryFilters().AnyAsync(s => s.RestaurantId == 931 && s.Name == "DEMO Horta do Bairro")).Should().BeTrue();
         (await db.Products.IgnoreQueryFilters().AnyAsync(p => p.RestaurantId == 931 && p.Name == "DEMO Horta do Bairro")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ProductImportHistoryDetail_ShowsImportedProductNamesAndValues()
+    {
+        await EnsureRestaurantExists(932);
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FoundationWebApplicationFactory.Token(IsmRoles.Manager, 932));
+        const string csv = "Nome,Unidade,QuantidadeAtual,QuantidadeMinima,CustoMedio\nFeijão carioca,kg,15,2,7.5\nArroz branco,kg,10,1,4.2\n";
+        using var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(Encoding.UTF8.GetBytes(csv));
+        file.Headers.ContentType = new MediaTypeHeaderValue("text/csv");
+        form.Add(file, "file", "produtos-historico.csv");
+
+        var importResponse = await client.PostAsync("/api/import/stock/products", form);
+        importResponse.EnsureSuccessStatusCode();
+        var result = (await importResponse.Content.ReadFromJsonAsync<ImportResultDto>())!;
+        var detailResponse = await client.GetAsync($"/api/import/history/{result.ImportId}");
+        detailResponse.EnsureSuccessStatusCode();
+        var detail = (await detailResponse.Content.ReadFromJsonAsync<ImportAuditDetailDto>())!;
+
+        detail.ProcessedRecords.Should().HaveCount(2);
+        detail.ProcessedRecords.Select(record => record.DisplayName).Should().ContainInOrder("Feijão carioca", "Arroz branco");
+        detail.ProcessedRecords[0].Summary.Should().Contain("Estoque: 15 kg");
+        detail.ProcessedRecords[0].Summary.Should().Contain("Custo médio: R$");
     }
 
     [Fact]

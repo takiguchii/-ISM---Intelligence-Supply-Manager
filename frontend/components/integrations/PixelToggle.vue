@@ -19,7 +19,7 @@ const emit = defineEmits<{ "update:modelValue": [value: boolean] }>();
     :aria-busy="busy"
     class="pixel-toggle-label"
     :class="{ 'is-on': modelValue, 'is-disabled': disabled || busy }"
-    @click.stop="emit('update:modelValue', !modelValue)"
+    @click.stop.prevent="emit('update:modelValue', !modelValue)"
     @keydown.stop
   >
     <span class="pixel-toggle-track" aria-hidden="true">
