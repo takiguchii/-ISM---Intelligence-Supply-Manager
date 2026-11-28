@@ -76,10 +76,10 @@ public sealed class SystemAlertRepository : ISystemAlertRepository
         var recipients = await _dbContext.Users.IgnoreQueryFilters()
             .Where(u => u.IsActive && u.RestaurantId == alert.RestaurantId &&
                 (u.Role == "Admin" || u.Role == "Manager") &&
-                (u.EmailNotificationsEnabled || u.WhatsAppNotificationsEnabled || _dbContext.Set<TelegramConnection>().Any(t => t.UserId == u.Id && t.RestaurantId == alert.RestaurantId && t.ChatId != null && t.AlertsEnabled)))
+                (u.EmailNotificationsEnabled || u.WhatsAppNotificationsEnabled || _dbContext.Set<TelegramConnection>().Any(t => t.UserId == u.Id && t.RestaurantId == alert.RestaurantId && t.ChatId != null && t.AlertsEnabled && _dbContext.Restaurants.Any(r => r.Id == t.RestaurantId && r.TelegramIntegrationEnabled))))
             .ToListAsync(cancellationToken);
         var telegramLinks = await _dbContext.Set<TelegramConnection>()
-            .Where(t => t.RestaurantId == alert.RestaurantId && t.ChatId != null && t.AlertsEnabled)
+            .Where(t => t.RestaurantId == alert.RestaurantId && t.ChatId != null && t.AlertsEnabled && _dbContext.Restaurants.Any(r => r.Id == t.RestaurantId && r.TelegramIntegrationEnabled))
             .ToDictionaryAsync(t => t.UserId, cancellationToken);
         await _dbContext.Restaurants.FirstOrDefaultAsync(r => r.Id == alert.RestaurantId, cancellationToken);
         var now = DateTime.UtcNow;

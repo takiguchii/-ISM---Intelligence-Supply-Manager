@@ -18,7 +18,7 @@ public sealed class ImportAuditRepository : IImportAuditRepository
         return audit;
     }
 
-    public async Task FinishImportAsync(Guid importId, int succeeded, int failed, string? lineageJson, CancellationToken ct)
+    public async Task FinishImportAsync(Guid importId, int succeeded, int failed, string? lineageJson, CancellationToken ct, string? processedRecordsJson = null)
     {
         var audit = await _ctx.ImportAudits.FirstOrDefaultAsync(a => a.ImportId == importId, ct);
         if (audit == null) return;
@@ -28,6 +28,8 @@ public sealed class ImportAuditRepository : IImportAuditRepository
         audit.FinishedAtUtc = DateTime.UtcNow;
         if (!string.IsNullOrWhiteSpace(lineageJson))
             audit.LineageSerializedJson = lineageJson;
+        if (!string.IsNullOrWhiteSpace(processedRecordsJson))
+            audit.ProcessedRecordsSerializedJson = processedRecordsJson;
 
         await _ctx.SaveChangesAsync(ct);
     }

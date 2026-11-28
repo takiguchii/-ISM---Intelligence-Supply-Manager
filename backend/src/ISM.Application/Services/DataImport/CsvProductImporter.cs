@@ -255,7 +255,19 @@ public sealed class CsvProductImporter : CsvImporterBase
 
     protected override string? GetRowKeyValue(Dictionary<string, string> row) =>
         row.TryGetValue("Nome", out var n) ? n :
-        row.TryGetValue("Name", out var ne) ? ne : null;
+        row.TryGetValue("Name", out var ne) ? ne :
+        row.TryGetValue("Produto", out var product) ? product :
+        row.TryGetValue("Prod ", out var abbreviatedProduct) ? abbreviatedProduct : null;
+
+    protected override string? GetRowSummary(Dictionary<string, string> row)
+    {
+        var product = NormalizeRow(row, 0);
+        var culture = CultureInfo.GetCultureInfo("pt-BR");
+        var summary = new List<string> { $"Estoque: {product.Qtd.ToString("0.##", culture)} {product.Unit}" };
+        if (product.Min > 0) summary.Add($"Mínimo: {product.Min.ToString("0.##", culture)} {product.Unit}");
+        if (product.CustoMedio > 0) summary.Add($"Custo médio: {product.CustoMedio.ToString("C", culture)}");
+        return string.Join(" · ", summary);
+    }
 
     private static (string Name, string Unit, decimal Qtd, decimal Min, decimal CustoMedio)
         NormalizeRow(Dictionary<string, string> row, int rowNumber)

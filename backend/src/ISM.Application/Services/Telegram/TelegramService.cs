@@ -100,6 +100,9 @@ public sealed class TelegramService(
         var link = await repository.ForUserAsync(user.Id, ct);
         if (link is null || (!link.ChatId.HasValue && !link.ExpectedUserId.HasValue))
             return new(false, "Nenhum ID de Telegram salvo para este usuário. Salve o ID antes de testar a conexão.");
+        var restaurant = await restaurants.GetRestaurantByIdAsync(restaurantId, ct);
+        if (restaurant?.TelegramIntegrationEnabled != true)
+            return new(false, "A integração com Telegram está desligada para este restaurante.");
 
         var targetChatId = link.ChatId ?? link.ExpectedUserId!.Value;
         var testMessage = "🤖 <b>ISM Bot • Teste de Conexão</b>\n\nConexão estabelecida com sucesso!\n\nSeu ID foi autorizado no ISM. A partir de agora, qualquer mensagem ou dúvida enviada por aqui será respondida pelo Assistente Orquestrador em tempo real.";
@@ -167,6 +170,12 @@ public sealed class TelegramService(
         // 1. Busca conexão pelo ChatId ou pelo ExpectedUserId salvo
         var link = await repository.ForChatAsync(message.ChatId, ct)
                 ?? await repository.ForTelegramUserIdAsync(message.SenderId, ct);
+
+        if (link is not null)
+        {
+            var linkedRestaurant = await restaurants.GetRestaurantByIdAsync(link.RestaurantId, ct);
+            if (linkedRestaurant?.TelegramIntegrationEnabled != true) return null;
+        }
 
         // Suporte legado se receber /start com código
         var split = text.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);

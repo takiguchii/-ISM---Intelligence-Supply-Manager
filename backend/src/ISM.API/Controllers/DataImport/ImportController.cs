@@ -6,6 +6,7 @@ using ISM.Domain.Modules.DataImport;
 using ISM.Application.Interfaces.DataImport;
 using ISM.Application.DTOs.DataImport;
 using ISM.Application.Services.DataImport;
+using ISM.Application.Interfaces.Restaurant;
 
 namespace ISM.API.Controllers;
 
@@ -18,14 +19,17 @@ public sealed class ImportController : ControllerBase
     private readonly ICurrentUser _currentUser;
     private readonly ReceiptPreviewService _receiptPreview;
     private readonly IReceiptConfirmationService _receiptConfirmation;
+    private readonly IRestaurantIntegrationSettingsService _integrationSettings;
 
     public ImportController(IImportOrchestrator orchestrator, ICurrentUser currentUser,
-        ReceiptPreviewService receiptPreview, IReceiptConfirmationService receiptConfirmation)
+        ReceiptPreviewService receiptPreview, IReceiptConfirmationService receiptConfirmation,
+        IRestaurantIntegrationSettingsService integrationSettings)
     {
         _orchestrator = orchestrator;
         _currentUser = currentUser;
         _receiptPreview = receiptPreview;
         _receiptConfirmation = receiptConfirmation;
+        _integrationSettings = integrationSettings;
     }
 
     /// <summary>Dry-run: analisa a estrutura da planilha e gera confirmações por categoria (estoque, fornecedores, finanças...) sem gravar nada.</summary>
@@ -34,8 +38,10 @@ public sealed class ImportController : ControllerBase
     [RequestSizeLimit(50 * 1024 * 1024)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> PreviewImport(IFormFile file, CancellationToken ct = default)
+    public async Task<IActionResult> PreviewImport(IFormFile file, [FromQuery(Name = "restaurantId")] int? restaurantIdQuery = null, CancellationToken ct = default)
     {
+        var disabled = await EnsureImportEnabledAsync(restaurantIdQuery, ct);
+        if (disabled is not null) return disabled;
         if (file == null || file.Length == 0)
             return BadRequest("Arquivo não enviado.");
 
@@ -50,8 +56,10 @@ public sealed class ImportController : ControllerBase
     [RequestSizeLimit(20 * 1024 * 1024)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> PreviewPhotoImport(IFormFile file, CancellationToken ct = default)
+    public async Task<IActionResult> PreviewPhotoImport(IFormFile file, [FromQuery(Name = "restaurantId")] int? restaurantIdQuery = null, CancellationToken ct = default)
     {
+        var disabled = await EnsureImportEnabledAsync(restaurantIdQuery, ct);
+        if (disabled is not null) return disabled;
         if (file == null || file.Length == 0)
             return BadRequest("Arquivo não enviado.");
 
@@ -79,8 +87,10 @@ public sealed class ImportController : ControllerBase
     [ProducesResponseType(typeof(ReceiptPreviewDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status504GatewayTimeout)]
-    public async Task<IActionResult> PreviewReceipt(IFormFile file, CancellationToken ct = default)
+    public async Task<IActionResult> PreviewReceipt(IFormFile file, [FromQuery(Name = "restaurantId")] int? restaurantIdQuery = null, CancellationToken ct = default)
     {
+        var disabled = await EnsureImportEnabledAsync(restaurantIdQuery, ct);
+        if (disabled is not null) return disabled;
         if (file is null || file.Length == 0) return BadRequest("Arquivo não enviado.");
         if (file.Length > 12 * 1024 * 1024) return BadRequest("Imagem acima do limite de 12 MB.");
         await using var stream = file.OpenReadStream();
@@ -107,8 +117,10 @@ public sealed class ImportController : ControllerBase
     [ProducesResponseType(typeof(ReceiptConfirmationResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> ConfirmReceipt(IFormFile file, [FromForm] string confirmation, CancellationToken ct = default)
+    public async Task<IActionResult> ConfirmReceipt(IFormFile file, [FromForm] string confirmation, [FromQuery(Name = "restaurantId")] int? restaurantIdQuery = null, CancellationToken ct = default)
     {
+        var disabled = await EnsureImportEnabledAsync(restaurantIdQuery, ct);
+        if (disabled is not null) return disabled;
         if (file is null || file.Length == 0 || file.Length > 12 * 1024 * 1024)
             return BadRequest("Envie uma imagem de até 12 MB.");
         ReceiptConfirmationRequestDto? request;
@@ -155,6 +167,8 @@ public sealed class ImportController : ControllerBase
         [FromQuery(Name = "restaurantId")] int? restaurantIdQuery = null,
         CancellationToken ct = default)
     {
+        var disabled = await EnsureImportEnabledAsync(restaurantIdQuery, ct);
+        if (disabled is not null) return disabled;
         if (file == null || file.Length == 0)
             return BadRequest("Arquivo não enviado.");
 
@@ -189,6 +203,8 @@ public sealed class ImportController : ControllerBase
         [FromQuery(Name = "restaurantId")] int? restaurantIdQuery = null,
         CancellationToken ct = default)
     {
+        var disabled = await EnsureImportEnabledAsync(restaurantIdQuery, ct);
+        if (disabled is not null) return disabled;
         if (file == null || file.Length == 0)
             return BadRequest("Arquivo não enviado.");
 
@@ -252,5 +268,23 @@ public sealed class ImportController : ControllerBase
             throw new UnauthorizedAccessException("Você só pode importar no seu próprio restaurante.");
 
         return _currentUser.RestaurantId.Value;
+    }
+
+    private async Task<IActionResult?> EnsureImportEnabledAsync(int? restaurantIdQuery, CancellationToken ct)
+    {
+        int restaurantId;
+        try
+        {
+            restaurantId = ResolveRestaurantId(restaurantIdQuery);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return Unauthorized(new { message = ex.Message });
+        }
+
+        var settings = await _integrationSettings.GetAsync(restaurantId, ct);
+        return settings.SpreadsheetImportEnabled
+            ? null
+            : StatusCode(StatusCodes.Status403Forbidden, new { message = "A importação de arquivos está desligada para este restaurante." });
     }
 }

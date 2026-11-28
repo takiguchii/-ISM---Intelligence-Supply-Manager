@@ -275,6 +275,21 @@ namespace ISM.Infrastructure.Data.Migrations
                         .HasPrecision(10, 2)
                         .HasColumnType("decimal(10,2)");
 
+                    b.Property<string>("IFoodClientId")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("IFoodClientSecret")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<bool>("IFoodIntegrationEnabled")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("IFoodMerchantId")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
                     b.Property<bool>("IsPlanActive")
                         .HasColumnType("tinyint(1)");
 
@@ -322,6 +337,16 @@ namespace ISM.Infrastructure.Data.Migrations
                     b.Property<decimal>("ServiceFeePercent")
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
+
+                    b.Property<bool>("SpreadsheetImportEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("TelegramIntegrationEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(true);
 
                     b.Property<string>("TimeZone")
                         .IsRequired()
@@ -1089,6 +1114,9 @@ namespace ISM.Infrastructure.Data.Migrations
                         .HasMaxLength(4000)
                         .HasColumnType("varchar(4000)");
 
+                    b.Property<string>("ProcessedRecordsSerializedJson")
+                        .HasColumnType("longtext");
+
                     b.Property<DateTime>("ReceivedAtUtc")
                         .HasColumnType("datetime(6)");
 
@@ -1282,6 +1310,10 @@ namespace ISM.Infrastructure.Data.Migrations
                     b.Property<int>("DisplayOrder")
                         .HasColumnType("int");
 
+                    b.Property<string>("IFoodCategoryId")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("tinyint(1)");
 
@@ -1330,6 +1362,10 @@ namespace ISM.Infrastructure.Data.Migrations
 
                     b.Property<bool>("Highlight")
                         .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("IFoodItemId")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("tinyint(1)");

@@ -73,4 +73,11 @@ public sealed record ImportAuditDetailDto(
     int RecordsFailed,
     DateTime ReceivedAtUtc,
     DateTime? FinishedAtUtc,
-    IReadOnlyList<ImportErrorDto> Errors);
+    IReadOnlyList<ImportErrorDto> Errors,
+    IReadOnlyList<ImportProcessedRecordDto> ProcessedRecords);
+
+public sealed record ImportProcessedRecordDto(
+    int SourceRowNumber,
+    int EntityId,
+    string DisplayName,
+    string? Summary);
