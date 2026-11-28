@@ -8,6 +8,8 @@ import TopDishesChart from "~/components/dashboard/TopDishesChart.vue";
 import WeekdayOrdersChart from "~/components/dashboard/WeekdayOrdersChart.vue";
 import PeakPeriodsChart from "~/components/dashboard/PeakPeriodsChart.vue";
 import OrderQueueChart from "~/components/dashboard/OrderQueueChart.vue";
+import IFoodRegionalCategoriesChart from "~/components/dashboard/IFoodRegionalCategoriesChart.vue";
+import IFoodRegionalDishesChart from "~/components/dashboard/IFoodRegionalDishesChart.vue";
 import AiInsightCard from "~/components/dashboard/AiInsightCard.vue";
 import AgentInsightDetails from "~/components/dashboard/AgentInsightDetails.vue";
 import { useAuthStore } from "~/stores/auth";
@@ -15,6 +17,7 @@ import { homeForUser } from "~/utils/navigation";
 import { useDashboardMetrics, type Kpi } from "~/composables/useDashboardMetrics";
 import { useAssistantUi } from "~/composables/useAssistantUi";
 import { useSystemAlertCenter } from "~/composables/useSystemAlertCenter";
+import { ifoodService } from "~/services/modules/integrations/ifoodService";
 
 const authStore = useAuthStore();
 const assistantUi = useAssistantUi();
@@ -24,6 +27,8 @@ const isSuperAdmin = computed(() => authStore.currentUser?.role === "Admin" && !
 const dashboardRestaurantId = ref<number | null>(null);
 const restaurants = ref<Array<{ id: number; name: string }>>([]);
 const restaurantsError = ref("");
+const ifoodEnabled = ref(false);
+let ifoodStatusGeneration = 0;
 
 
 const { refresh: refreshStatus } = await useSystemStatus();
@@ -54,7 +59,35 @@ const kpiDetails = computed(() => {
   return { description: kpi.hint || "Detalhamento do indicador.", rows: [] };
 });
 
-watch(dashboardRestaurantId, () => { if (authStore.isAuthenticated) refreshMetrics(); });
+const refreshIFoodStatus = async () => {
+  const generation = ++ifoodStatusGeneration;
+  ifoodEnabled.value = false;
+  const restaurantId = isSuperAdmin.value
+    ? dashboardRestaurantId.value
+    : authStore.currentUser?.restaurantId ?? null;
+  if (!authStore.isAuthenticated || !restaurantId) return;
+
+  try {
+    if (isSuperAdmin.value) {
+      const status = await ifoodService.getRestaurantIntegrationStatus(restaurantId);
+      if (generation === ifoodStatusGeneration) ifoodEnabled.value = status.enabled;
+    } else {
+      const config = await ifoodService.getConfig();
+      if (generation === ifoodStatusGeneration) {
+        ifoodEnabled.value = config.hasCredentials && Boolean(config.merchantId);
+      }
+    }
+  } catch {
+    if (generation === ifoodStatusGeneration) ifoodEnabled.value = false;
+  }
+};
+
+watch(dashboardRestaurantId, () => {
+  if (authStore.isAuthenticated) {
+    refreshMetrics();
+    refreshIFoodStatus();
+  }
+});
 watch(alertCenter.alerts, () => { if (metricsAvailable.value) refreshMetrics(); });
 
 const alertForInsight = (insight: typeof selectedInsight.value) => insight ? alertCenter.alerts.value.find(alert => alert.id === insight.alertId) || null : null;
@@ -69,6 +102,7 @@ const converseAboutInsight = (insight: typeof selectedInsight.value) => {
 const handleRefreshAll = () => {
   refreshStatus();
   refreshMetrics();
+  refreshIFoodStatus();
 };
 
 onMounted(async () => {
@@ -90,6 +124,7 @@ onMounted(async () => {
     return;
   }
   await refreshMetrics();
+  await refreshIFoodStatus();
 
 
 });
@@ -156,18 +191,58 @@ onMounted(async () => {
           <p v-else class="rounded-xl border border-dashed border-zinc-300 px-4 py-3 text-xs text-zinc-500 dark:border-zinc-700">Nenhum alerta persistido dos agentes neste momento.</p>
         </section>
 
-        <section aria-labelledby="sales-analysis-title" class="space-y-3">
-          <div><h3 id="sales-analysis-title" class="text-sm font-bold text-zinc-800 dark:text-zinc-200">Vendas e cardápio</h3><p class="mt-0.5 text-xs text-zinc-500">Tendência financeira e produtos com maior procura.</p></div>
-          <RevenueVsCostChart :data="metrics.revenueVsCost" />
-        <div class="grid gap-6 lg:grid-cols-2">
-          <TopDishesChart :data="metrics.topDishes" />
-          <WeekdayOrdersChart :data="metrics.weekdayOrders" />
-        </div>
+        <section aria-labelledby="sales-analysis-title" class="overflow-hidden rounded-3xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/80 via-white to-white shadow-sm dark:border-emerald-900/60 dark:from-emerald-950/30 dark:via-zinc-900 dark:to-zinc-900">
+          <div class="h-1 bg-gradient-to-r from-emerald-500 via-teal-400 to-transparent"></div>
+          <header class="flex items-center gap-4 px-5 pb-5 pt-6 sm:px-7">
+            <span class="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-emerald-100 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-900/50 dark:text-emerald-300 dark:ring-emerald-800">
+              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3.75 18.75V5.25m0 13.5h16.5M7.5 15l3.25-3.5 2.75 2 4.75-5"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15.75 8.5h2.5V11"/></svg>
+            </span>
+            <div>
+              <p class="text-[10px] font-bold uppercase tracking-[.18em] text-emerald-700 dark:text-emerald-300">Desempenho do restaurante</p>
+              <h3 id="sales-analysis-title" class="mt-0.5 text-base font-bold text-zinc-900 dark:text-white">Vendas e cardápio</h3>
+              <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Receita, custos, pratos mais pedidos e ritmo semanal.</p>
+            </div>
+          </header>
+          <div class="space-y-5 px-4 pb-5 sm:px-6 sm:pb-7">
+            <RevenueVsCostChart :data="metrics.revenueVsCost" />
+            <div class="grid gap-5 lg:grid-cols-2">
+              <TopDishesChart :data="metrics.topDishes" />
+              <WeekdayOrdersChart :data="metrics.weekdayOrders" />
+            </div>
+          </div>
         </section>
 
-        <section aria-labelledby="operations-overview-title" class="space-y-3">
-          <div><h3 id="operations-overview-title" class="text-sm font-bold text-zinc-800 dark:text-zinc-200">Visão operacional</h3><p class="mt-0.5 text-xs text-zinc-500">Resumo da fila atual e dos períodos de maior movimento.</p></div>
-          <div class="grid gap-6 lg:grid-cols-2"><OrderQueueChart :data="metrics.orderQueue" /><PeakPeriodsChart :data="metrics.peakPeriods" /></div>
+        <section v-if="ifoodEnabled" aria-labelledby="ifood-regional-insights-title" class="overflow-hidden rounded-3xl border border-rose-200/80 bg-gradient-to-br from-rose-50/80 via-white to-white shadow-sm dark:border-rose-900/60 dark:from-rose-950/25 dark:via-zinc-900 dark:to-zinc-900">
+          <div class="h-1 bg-gradient-to-r from-rose-500 via-orange-400 to-transparent"></div>
+          <header class="flex items-center gap-4 px-5 pb-5 pt-6 sm:px-7">
+            <span class="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-rose-100 text-rose-700 ring-1 ring-rose-200/80 dark:bg-rose-900/50 dark:text-rose-300 dark:ring-rose-800">
+              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3.75 10.5 12 4.25l8.25 6.25M5.5 9.25v10.5h13V9.25M9 19.75v-6.5h6v6.5"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8.5 9.5h.01M12 9.5h.01M15.5 9.5h.01"/></svg>
+            </span>
+            <div class="min-w-0">
+              <p class="text-[10px] font-bold uppercase tracking-[.18em] text-rose-700 dark:text-rose-300">Inteligência de mercado</p>
+              <h3 id="ifood-regional-insights-title" class="mt-0.5 text-base font-bold text-zinc-900 dark:text-white">Tendências iFood na região</h3>
+              <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Centro de São Paulo · valores ilustrativos, sem dados reais de vendas.</p>
+            </div>
+          </header>
+          <div class="grid gap-5 px-4 pb-5 sm:px-6 sm:pb-7 xl:grid-cols-2">
+            <IFoodRegionalCategoriesChart />
+            <IFoodRegionalDishesChart />
+          </div>
+        </section>
+
+        <section aria-labelledby="operations-overview-title" class="overflow-hidden rounded-3xl border border-sky-200/80 bg-gradient-to-br from-sky-50/80 via-white to-white shadow-sm dark:border-sky-900/60 dark:from-sky-950/25 dark:via-zinc-900 dark:to-zinc-900">
+          <div class="h-1 bg-gradient-to-r from-sky-500 via-cyan-400 to-transparent"></div>
+          <header class="flex items-center gap-4 px-5 pb-5 pt-6 sm:px-7">
+            <span class="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-sky-100 text-sky-700 ring-1 ring-sky-200/80 dark:bg-sky-900/50 dark:text-sky-300 dark:ring-sky-800">
+              <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 18.5V9.75h4.25v8.75M9.875 18.5V5.5h4.25v13M15.75 18.5v-6.75H20v6.75M3 20.5h18"/></svg>
+            </span>
+            <div>
+              <p class="text-[10px] font-bold uppercase tracking-[.18em] text-sky-700 dark:text-sky-300">Rotina da loja</p>
+              <h3 id="operations-overview-title" class="mt-0.5 text-base font-bold text-zinc-900 dark:text-white">Operação</h3>
+              <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Fila atual de pedidos e períodos de maior movimento.</p>
+            </div>
+          </header>
+          <div class="grid gap-5 px-4 pb-5 sm:px-6 sm:pb-7 lg:grid-cols-2"><OrderQueueChart :data="metrics.orderQueue" /><PeakPeriodsChart :data="metrics.peakPeriods" /></div>
         </section>
 
       </section>

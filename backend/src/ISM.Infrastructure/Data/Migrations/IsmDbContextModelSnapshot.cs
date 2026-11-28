@@ -316,6 +316,18 @@ namespace ISM.Infrastructure.Data.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("varchar(40)");
 
+                    b.Property<string>("IFoodClientId")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("IFoodClientSecret")
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<string>("IFoodMerchantId")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
                     b.Property<int?>("PlanId")
                         .HasColumnType("int");
 
@@ -1285,6 +1297,10 @@ namespace ISM.Infrastructure.Data.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("tinyint(1)");
 
+                    b.Property<string>("IFoodCategoryId")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(80)
@@ -1330,6 +1346,10 @@ namespace ISM.Infrastructure.Data.Migrations
 
                     b.Property<bool>("Highlight")
                         .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("IFoodItemId")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("tinyint(1)");

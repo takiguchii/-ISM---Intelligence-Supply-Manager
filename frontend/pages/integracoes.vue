@@ -9,6 +9,7 @@ import TelegramSettings from "~/components/settings/TelegramSettings.vue";
 import ImportUploadPanel from "~/components/integrations/ImportUploadPanel.vue";
 import IntegrationIcon from "~/components/integrations/IntegrationIcon.vue";
 import ImportHistoryStep from "~/components/import/ImportHistoryStep.vue";
+import { ifoodService, type IFoodConfigDto, type IFoodCatalogStatusDto, type IFoodCatalogSyncResultDto, type TestIFoodConfigResultDto } from "~/services/modules/integrations/ifoodService";
 
 
 const authStore = useAuthStore();
@@ -109,7 +110,58 @@ const skills: IntegrationSkill[] = [
 const integrations = computed(() => [skills.find(s => s.id === 'telegram')!, skills.find(s => s.id === 'planilhas')!, ...skills.filter(s => !['telegram', 'planilhas'].includes(s.id))]);
 const expandedIntegration = ref<string | null>(null);
 const telegramConnected = ref(false);
-function integrationStatus(id: string) { return id === 'telegram' ? (telegramConnected.value ? 'Conectado' : 'Configurar') : id === 'planilhas' ? 'Disponível' : 'Indisponível'; }
+const ifoodConfig = ref<IFoodConfigDto | null>(null);
+const ifoodCatalogStatus = ref<IFoodCatalogStatusDto | null>(null);
+const ifoodSyncResult = ref<IFoodCatalogSyncResultDto | null>(null);
+const ifoodTestResult = ref<TestIFoodConfigResultDto | null>(null);
+const ifoodForm = ref({ clientId: "", clientSecret: "", merchantId: "" });
+const ifoodSaving = ref(false);
+const ifoodTesting = ref(false);
+const ifoodSyncing = ref(false);
+const ifoodError = ref("");
+
+async function loadIFoodConfig() {
+  ifoodError.value = "";
+  try {
+    ifoodConfig.value = await ifoodService.getConfig();
+    if (ifoodConfig.value.hasCredentials) ifoodCatalogStatus.value = await ifoodService.getCatalogStatus();
+  } catch (error: any) {
+    ifoodError.value = error?.data?.message || error?.message || "Não foi possível carregar a configuração do iFood.";
+  }
+}
+async function saveIFoodConfig() {
+  ifoodSaving.value = true;
+  ifoodError.value = "";
+  ifoodTestResult.value = null;
+  ifoodSyncResult.value = null;
+  try {
+    await ifoodService.updateConfig(ifoodForm.value);
+    ifoodForm.value = { clientId: "", clientSecret: "", merchantId: "" };
+    await loadIFoodConfig();
+  } catch (error: any) {
+    ifoodError.value = error?.data?.message || error?.message || "Não foi possível salvar as credenciais.";
+  } finally { ifoodSaving.value = false; }
+}
+async function testIFoodConfig() {
+  ifoodTesting.value = true;
+  ifoodError.value = "";
+  ifoodTestResult.value = null;
+  try { ifoodTestResult.value = await ifoodService.testConfig(); }
+  catch (error: any) { ifoodError.value = error?.data?.message || error?.message || "Não foi possível testar a conexão."; }
+  finally { ifoodTesting.value = false; }
+}
+async function syncIFoodCatalog() {
+  ifoodSyncing.value = true;
+  ifoodError.value = "";
+  try {
+    ifoodSyncResult.value = await ifoodService.syncCatalog();
+    ifoodCatalogStatus.value = await ifoodService.getCatalogStatus();
+  } catch (error: any) {
+    ifoodError.value = error?.data?.message || error?.message || "Não foi possível sincronizar o cardápio.";
+  } finally { ifoodSyncing.value = false; }
+}
+const ifoodReady = computed(() => Boolean(ifoodConfig.value?.hasCredentials && ifoodConfig.value.merchantId));
+function integrationStatus(id: string) { return id === 'telegram' ? (telegramConnected.value ? 'Conectado' : 'Configurar') : id === 'ifood' ? (ifoodReady.value ? 'Conectado' : 'Configurar') : id === 'planilhas' ? 'Disponível' : 'Indisponível'; }
 function onIntegrationToggle(event: Event, id: string) {
   const open = (event.currentTarget as HTMLDetailsElement).open;
   if (open) expandedIntegration.value = id;
@@ -146,6 +198,7 @@ onMounted(async () => {
     }
   } else {
     targetRestaurantId.value = authStore.currentUser?.restaurantId ?? null;
+    if (targetRestaurantId.value) await loadIFoodConfig();
   }
 });
 </script>
@@ -183,6 +236,29 @@ onMounted(async () => {
               <TelegramSettings v-if="!isSuperAdmin || targetRestaurantId" embedded :restaurant-id="targetRestaurantId" :super-admin="isSuperAdmin" @connection="telegramConnected = $event" />
               <p v-else class="text-sm text-zinc-600 dark:text-zinc-400">Selecione um restaurante acima para informar seu ID do Telegram e gerar o vínculo de acesso.</p>
             </template>
+            <div v-else-if="integration.id === 'ifood'" class="max-w-xl space-y-4">
+              <p v-if="isSuperAdmin" class="text-sm text-zinc-600 dark:text-zinc-400">A configuração do iFood usa o restaurante associado à sessão. Entre com um usuário do restaurante para configurar ou sincronizar o catálogo.</p>
+              <template v-else>
+                <p class="text-sm text-zinc-600 dark:text-zinc-400">Informe as credenciais de API do iFood. O segredo salvo não pode ser consultado novamente; deixe o campo vazio para manter o valor atual.</p>
+                <p v-if="ifoodConfig?.hasCredentials" class="text-xs text-emerald-700 dark:text-emerald-300">Credenciais salvas · Client ID termina em {{ ifoodConfig.clientIdLast4 }} · Merchant {{ ifoodConfig.merchantId }}</p>
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <label class="space-y-1 text-xs font-medium">Client ID<input v-model="ifoodForm.clientId" autocomplete="off" class="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900" /></label>
+                  <label class="space-y-1 text-xs font-medium">Client Secret<input v-model="ifoodForm.clientSecret" type="password" autocomplete="new-password" class="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900" /></label>
+                  <label class="space-y-1 text-xs font-medium sm:col-span-2">Merchant ID<input v-model="ifoodForm.merchantId" class="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900" /></label>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" :disabled="ifoodSaving" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" @click="saveIFoodConfig">{{ ifoodSaving ? 'Salvando…' : 'Salvar credenciais' }}</button>
+                  <button type="button" :disabled="ifoodTesting || !ifoodReady" class="rounded-lg border border-zinc-300 px-4 py-2 text-sm font-semibold disabled:opacity-50 dark:border-zinc-700" @click="testIFoodConfig">{{ ifoodTesting ? 'Validando…' : 'Validar acesso ao iFood' }}</button>
+                </div>
+                <p v-if="ifoodTestResult" role="status" class="text-sm" :class="ifoodTestResult.success ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-600 dark:text-red-400'">{{ ifoodTestResult.success ? `Credenciais e acesso ao catálogo válidos (${ifoodTestResult.latencyMs} ms).` : ifoodTestResult.errorMessage }}</p>
+                <div v-if="ifoodReady" class="space-y-2 border-t border-zinc-200 pt-4 dark:border-zinc-800">
+                  <button type="button" :disabled="ifoodSyncing || !ifoodTestResult?.success" class="rounded-lg border border-zinc-300 px-4 py-2 text-sm font-semibold disabled:opacity-50 dark:border-zinc-700" @click="syncIFoodCatalog">{{ ifoodSyncing ? 'Sincronizando…' : 'Sincronizar cardápio' }}</button>
+                  <p v-if="ifoodSyncResult" role="status" class="text-xs text-emerald-700 dark:text-emerald-300">Envio concluído nesta tentativa: {{ ifoodSyncResult.categoriesSynced }} categorias e {{ ifoodSyncResult.itemsSynced }} pratos.</p>
+                  <p v-if="ifoodCatalogStatus" class="text-xs text-zinc-600 dark:text-zinc-400">{{ ifoodCatalogStatus.dishesSynced }}/{{ ifoodCatalogStatus.totalDishes }} pratos e {{ ifoodCatalogStatus.categoriesSynced }}/{{ ifoodCatalogStatus.totalCategories }} categorias publicados.</p>
+                </div>
+                <p v-if="ifoodError" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ ifoodError }}</p>
+              </template>
+            </div>
             <ImportUploadPanel v-else-if="integration.id === 'planilhas'" :analyzing="analyzing" :disabled="!targetRestaurantId" :file-name="lastFileName" :error="uploadError" @file="handleFile" />
             <div v-else class="space-y-2 text-sm"><p class="font-medium">{{ integration.name }} ainda não está disponível.</p><p class="text-zinc-600 dark:text-zinc-400">Não há um conector ativo para este serviço. Quando estiver disponível, as opções de conexão aparecerão aqui.</p></div>
           </div>

@@ -78,6 +78,7 @@ public sealed class SpecialistAgentScenarioTests
         public Task<Dish?> UpdateDishAsync(int id, Dish dish, IReadOnlyCollection<DishIngredient> ingredients, CancellationToken cancellationToken = default) => Task.FromResult<Dish?>(dish);
         public Task<bool> DeleteDishAsync(int id, CancellationToken cancellationToken = default) => Task.FromResult(false);
         public Task<IReadOnlyCollection<Dish>> GetDishesByProductIdAsync(int productId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyCollection<Dish>>([]);
+        public Task UpdateIFoodItemIdAsync(int dishId, string ifoodItemId, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private sealed class SupplierHistoryFake : ISupplierProductPriceHistoryRepository

@@ -56,6 +56,10 @@ public sealed class Restaurant : BaseEntity
     public string? PhotoImportModel { get; set; }
     public string? PhotoImportApiEndpoint { get; set; }
 
+    [StringLength(100)] public string? IFoodClientId { get; set; }
+    [StringLength(200)] public string? IFoodClientSecret { get; set; }
+    [StringLength(100)] public string? IFoodMerchantId { get; set; }
+
     [StringLength(512)] public string? AgentApiKey { get; set; }
     [StringLength(40)] public string? AgentProvider { get; set; }
     [StringLength(512)] public string? AgentApiEndpoint { get; set; }
