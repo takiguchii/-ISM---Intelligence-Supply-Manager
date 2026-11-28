@@ -6,6 +6,7 @@ using FluentAssertions;
 using ISM.Application.Security;
 using ISM.Application.DTOs.DataImport;
 using ISM.Infrastructure.Data.Context;
+using ISM.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -18,6 +19,7 @@ public sealed class ProductImportTests : IClassFixture<FoundationWebApplicationF
     [Fact]
     public async Task SupplierCsv_PersistsSupplierAndDoesNotCreateStockProduct()
     {
+        await EnsureRestaurantExists(931);
         using var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FoundationWebApplicationFactory.Token(IsmRoles.Manager, 931));
         const string csv = "Nome,Categoria,Descricao,Email\nDEMO Horta do Bairro,Hortifrúti,Fornecedor fictício,horta@example.invalid\n";
@@ -39,6 +41,7 @@ public sealed class ProductImportTests : IClassFixture<FoundationWebApplicationF
     [Fact]
     public async Task NfeDecimals_ArePersistedWithoutChangingScale()
     {
+        await EnsureRestaurantExists(930);
         using var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FoundationWebApplicationFactory.Token(IsmRoles.Manager, 930));
         const string xml = """
@@ -55,5 +58,20 @@ public sealed class ProductImportTests : IClassFixture<FoundationWebApplicationF
         var product = await db.Products.IgnoreQueryFilters().SingleAsync(p => p.RestaurantId == 930 && p.Name == "Queijo Teste");
         product.CurrentQuantity.Should().Be(15m);
         product.AverageCost.Should().Be(42.5m);
+    }
+
+    private async Task EnsureRestaurantExists(int restaurantId)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IsmDbContext>();
+        if (await db.Restaurants.IgnoreQueryFilters().AnyAsync(restaurant => restaurant.Id == restaurantId)) return;
+        db.Restaurants.Add(new Restaurant
+        {
+            Id = restaurantId,
+            Name = $"Restaurante de teste {restaurantId}",
+            CNPJ = $"{restaurantId:D14}",
+            Created = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
     }
 }

@@ -3,6 +3,7 @@ import { apiClientWithAuth } from "~/services/api/client";
 // Espelha ISM.Application.DTOs.Restaurant.IFoodConfigDtos (backend)
 export interface IFoodConfigDto {
   hasCredentials: boolean;
+  enabled: boolean;
   merchantId: string | null;
   clientIdLast4: string | null;
 }

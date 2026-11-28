@@ -294,6 +294,7 @@ public static class ServiceCollectionExtensions
         services.Configure<IFoodOptions>(configuration.GetSection(IFoodOptions.SectionName));
         services.AddHttpClient<IIFoodAuthClient, IFoodAuthClient>();
         services.AddScoped<IIFoodConfigService, IFoodConfigService>();
+        services.AddScoped<IRestaurantIntegrationSettingsService, RestaurantIntegrationSettingsService>();
 
         // Sincronização e atualização de cardápio no IFood
         services.AddHttpClient<IIFoodCatalogClient, IFoodCatalogClient>();

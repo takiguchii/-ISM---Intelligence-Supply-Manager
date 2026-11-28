@@ -59,6 +59,9 @@ public sealed class Restaurant : BaseEntity
     [StringLength(100)] public string? IFoodClientId { get; set; }
     [StringLength(200)] public string? IFoodClientSecret { get; set; }
     [StringLength(100)] public string? IFoodMerchantId { get; set; }
+    public bool IFoodIntegrationEnabled { get; set; }
+    public bool TelegramIntegrationEnabled { get; set; } = true;
+    public bool SpreadsheetImportEnabled { get; set; } = true;
 
     [StringLength(512)] public string? AgentApiKey { get; set; }
     [StringLength(40)] public string? AgentProvider { get; set; }

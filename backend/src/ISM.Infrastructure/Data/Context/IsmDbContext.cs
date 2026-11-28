@@ -62,6 +62,12 @@ public sealed class IsmDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<Restaurant>(builder =>
+        {
+            builder.Property(restaurant => restaurant.TelegramIntegrationEnabled).HasDefaultValue(true);
+            builder.Property(restaurant => restaurant.SpreadsheetImportEnabled).HasDefaultValue(true);
+        });
+
         modelBuilder.Entity<ReceiptConfirmation>(builder =>
         {
             builder.ToTable("receipt_confirmations");

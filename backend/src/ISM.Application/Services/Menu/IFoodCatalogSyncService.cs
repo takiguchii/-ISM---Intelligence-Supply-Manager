@@ -10,16 +10,23 @@ public sealed class IFoodCatalogSyncService : IIFoodCatalogSyncService
     private readonly ICategoryRepository _categoryRepository;
     private readonly IDishRepository _dishRepository;
     private readonly IIFoodCatalogClient _catalogClient;
+    private readonly IRestaurantRepository _restaurantRepository;
 
-    public IFoodCatalogSyncService(ICategoryRepository categoryRepository, IDishRepository dishRepository, IIFoodCatalogClient catalogClient)
+    public IFoodCatalogSyncService(ICategoryRepository categoryRepository, IDishRepository dishRepository, IIFoodCatalogClient catalogClient, IRestaurantRepository restaurantRepository)
     {
         _categoryRepository = categoryRepository;
         _dishRepository = dishRepository;
         _catalogClient = catalogClient;
+        _restaurantRepository = restaurantRepository;
     }
 
     public async Task<IFoodCatalogSyncResultDto> SyncRestaurantCatalogAsync(int restaurantId, CancellationToken ct)
     {
+        var restaurant = await _restaurantRepository.GetRestaurantByIdAsync(restaurantId, ct)
+            ?? throw new InvalidOperationException($"Restaurante {restaurantId} não encontrado.");
+        if (!restaurant.IFoodIntegrationEnabled)
+            throw new InvalidOperationException("A integração com o iFood está desligada para este restaurante.");
+
         var categoriesSynced = 0;
         var categories = await _categoryRepository.GetAllCategoriesAsync(restaurantId, ct);
         var categoriesById = categories.ToDictionary(c => c.Id);

@@ -3,6 +3,7 @@ namespace ISM.Application.DTOs.Restaurant;
 public sealed class IFoodConfigDto
 {
     public bool HasCredentials { get; set; }
+    public bool Enabled { get; set; }
     public string? MerchantId { get; set; }
     public string? ClientIdLast4 { get; set; }
 }

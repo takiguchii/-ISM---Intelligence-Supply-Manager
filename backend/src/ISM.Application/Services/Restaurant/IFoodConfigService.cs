@@ -29,6 +29,7 @@ public sealed class IFoodConfigService : IIFoodConfigService
         return new IFoodConfigDto
         {
             HasCredentials = hasCredentials,
+            Enabled = restaurant.IFoodIntegrationEnabled,
             MerchantId = restaurant.IFoodMerchantId,
             ClientIdLast4 = hasCredentials && restaurant.IFoodClientId!.Length >= 4
                 ? restaurant.IFoodClientId[^4..]

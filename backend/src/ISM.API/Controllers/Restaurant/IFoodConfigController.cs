@@ -41,7 +41,7 @@ public sealed class IFoodConfigController : ControllerBase
         var config = await _service.GetMyConfigAsync(restaurantId, ct);
         return Ok(new IFoodIntegrationStatusDto
         {
-            Enabled = config.HasCredentials && !string.IsNullOrWhiteSpace(config.MerchantId)
+            Enabled = config.Enabled && config.HasCredentials && !string.IsNullOrWhiteSpace(config.MerchantId)
         });
     }
 

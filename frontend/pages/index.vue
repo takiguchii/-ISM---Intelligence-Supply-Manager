@@ -74,7 +74,7 @@ const refreshIFoodStatus = async () => {
     } else {
       const config = await ifoodService.getConfig();
       if (generation === ifoodStatusGeneration) {
-        ifoodEnabled.value = config.hasCredentials && Boolean(config.merchantId);
+        ifoodEnabled.value = config.enabled && config.hasCredentials && Boolean(config.merchantId);
       }
     }
   } catch {
