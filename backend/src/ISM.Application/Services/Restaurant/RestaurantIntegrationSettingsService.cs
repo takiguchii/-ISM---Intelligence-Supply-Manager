@@ -1,5 +1,4 @@
 using ISM.Application.DTOs.Restaurant;
-using ISM.Application.Interfaces.Restaurant;
 using ISM.Application.Interfaces.Telegram;
 using ISM.Domain.Interfaces;
 using Microsoft.Extensions.Options;
@@ -9,16 +8,13 @@ namespace ISM.Application.Services.Restaurant;
 public sealed class RestaurantIntegrationSettingsService : IRestaurantIntegrationSettingsService
 {
     private readonly IRestaurantRepository _restaurants;
-    private readonly IIFoodConfigService _ifoodConfig;
     private readonly TelegramOptions _telegramOptions;
 
     public RestaurantIntegrationSettingsService(
         IRestaurantRepository restaurants,
-        IIFoodConfigService ifoodConfig,
         IOptions<TelegramOptions> telegramOptions)
     {
         _restaurants = restaurants;
-        _ifoodConfig = ifoodConfig;
         _telegramOptions = telegramOptions.Value;
     }
 
@@ -39,12 +35,6 @@ public sealed class RestaurantIntegrationSettingsService : IRestaurantIntegratio
                 restaurant.TelegramIntegrationEnabled = enabled;
                 break;
             case "ifood":
-                if (enabled)
-                {
-                    var config = await _ifoodConfig.TestMyConfigAsync(restaurantId, ct);
-                    if (!config.Success)
-                        throw new InvalidOperationException(config.ErrorMessage ?? "Valide o acesso ao iFood antes de ativar a integração.");
-                }
                 restaurant.IFoodIntegrationEnabled = enabled;
                 break;
             case "planilhas":

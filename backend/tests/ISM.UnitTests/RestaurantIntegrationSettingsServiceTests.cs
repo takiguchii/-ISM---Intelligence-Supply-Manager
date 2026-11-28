@@ -39,6 +39,18 @@ public sealed class RestaurantIntegrationSettingsServiceTests
     }
 
     [Fact]
+    public async Task SetAsync_AtivaIFoodMesmoSemValidacaoExterna()
+    {
+        var repository = CreateRepository(includeIFoodCredentials: false);
+        var service = CreateService(repository);
+
+        var result = await service.SetAsync(1, "ifood", true, CancellationToken.None);
+
+        Assert.True(result.IFoodEnabled);
+        Assert.True((await repository.GetRestaurantByIdAsync(1))!.IFoodIntegrationEnabled);
+    }
+
+    [Fact]
     public void SettingsDto_UsaNomeDePropriedadeEsperadoPeloFrontend()
     {
         var json = JsonSerializer.Serialize(new ISM.Application.DTOs.Restaurant.RestaurantIntegrationSettingsDto
@@ -60,7 +72,7 @@ public sealed class RestaurantIntegrationSettingsServiceTests
         Assert.Contains("não está disponível", error.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static FakeRestaurantRepository CreateRepository()
+    private static FakeRestaurantRepository CreateRepository(bool includeIFoodCredentials = true)
     {
         var repository = new FakeRestaurantRepository();
         repository.Seed(new Restaurant
@@ -68,24 +80,21 @@ public sealed class RestaurantIntegrationSettingsServiceTests
             Id = 1,
             Name = "Restaurante teste",
             CNPJ = "12345678901234",
-            IFoodClientId = "client",
-            IFoodClientSecret = "secret",
-            IFoodMerchantId = "merchant"
+            IFoodClientId = includeIFoodCredentials ? "client" : null,
+            IFoodClientSecret = includeIFoodCredentials ? "secret" : null,
+            IFoodMerchantId = includeIFoodCredentials ? "merchant" : null
         });
         return repository;
     }
 
     private static RestaurantIntegrationSettingsService CreateService(FakeRestaurantRepository repository)
     {
-        var authClient = new FakeIFoodAuthClient();
-        var catalogClient = new FakeIFoodCatalogClient();
-        var configService = new ISM.Application.Services.Restaurant.IFoodConfigService(repository, authClient, catalogClient);
         var telegramOptions = Options.Create(new TelegramOptions
         {
             Enabled = true,
             BotToken = "123456:token",
             BotUsername = "ism_test_bot"
         });
-        return new RestaurantIntegrationSettingsService(repository, configService, telegramOptions);
+        return new RestaurantIntegrationSettingsService(repository, telegramOptions);
     }
 }

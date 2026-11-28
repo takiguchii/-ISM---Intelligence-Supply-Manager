@@ -8,14 +8,30 @@ export interface IntegrationSettingsDto {
   spreadsheetImportEnabled: boolean;
 }
 
+type IntegrationSettingsResponse = Omit<IntegrationSettingsDto, "ifoodEnabled"> & {
+  ifoodEnabled?: boolean;
+  iFoodEnabled?: boolean;
+};
+
+const normalizeSettings = (settings: IntegrationSettingsResponse): IntegrationSettingsDto => ({
+  telegramEnabled: settings.telegramEnabled,
+  ifoodEnabled: settings.ifoodEnabled ?? settings.iFoodEnabled ?? false,
+  spreadsheetImportEnabled: settings.spreadsheetImportEnabled
+});
+
 const mine = "/api/me/restaurant/integrations";
 
 export const integrationSettingsService = {
-  getMine: () => apiClientWithAuth<IntegrationSettingsDto>(mine),
-  getRestaurant: (restaurantId: number) =>
-    apiClientWithAuth<IntegrationSettingsDto>(`/api/restaurants/${restaurantId}/integrations`),
-  setMine: (id: AvailableIntegrationId, enabled: boolean) =>
-    apiClientWithAuth<IntegrationSettingsDto>(`${mine}/${id}`, { method: "PUT", body: { enabled } }),
-  setRestaurant: (restaurantId: number, id: AvailableIntegrationId, enabled: boolean) =>
-    apiClientWithAuth<IntegrationSettingsDto>(`/api/restaurants/${restaurantId}/integrations/${id}`, { method: "PUT", body: { enabled } }),
+  async getMine() {
+    return normalizeSettings(await apiClientWithAuth<IntegrationSettingsResponse>(mine));
+  },
+  async getRestaurant(restaurantId: number) {
+    return normalizeSettings(await apiClientWithAuth<IntegrationSettingsResponse>(`/api/restaurants/${restaurantId}/integrations`));
+  },
+  async setMine(id: AvailableIntegrationId, enabled: boolean) {
+    return normalizeSettings(await apiClientWithAuth<IntegrationSettingsResponse>(`${mine}/${id}`, { method: "PUT", body: { enabled } }));
+  },
+  async setRestaurant(restaurantId: number, id: AvailableIntegrationId, enabled: boolean) {
+    return normalizeSettings(await apiClientWithAuth<IntegrationSettingsResponse>(`/api/restaurants/${restaurantId}/integrations/${id}`, { method: "PUT", body: { enabled } }));
+  },
 };
