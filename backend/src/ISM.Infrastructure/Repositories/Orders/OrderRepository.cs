@@ -109,7 +109,7 @@ public sealed class OrderRepository(IsmDbContext context) : IOrderRepository, IT
             RestaurantId = restaurantId,
             TableReference = reference,
             OpenTableReference = reference,
-            Total = orders.Where(order => order.Status == OrderStatus.Completed).Sum(Total),
+            Total = orders.Sum(Total),
             CreatedAtUtc = DateTime.UtcNow
         };
         context.Tabs.Add(tab);
@@ -174,9 +174,7 @@ public sealed class OrderRepository(IsmDbContext context) : IOrderRepository, IT
         if (reusedKey) throw new InvalidOperationException("A chave de idempotência já foi usada em outra comanda.");
 
         var orders = await GetTabOrders(restaurantId, tab.TableReference, cancellationToken);
-        var pending = orders.Any(order => order.Status is OrderStatus.Submitted or OrderStatus.Preparing or OrderStatus.Ready);
-        if (pending) throw new TabPaymentConflictException("A comanda possui pedidos ainda em preparo.");
-        var payable = orders.Where(order => order.Status == OrderStatus.Completed).ToArray();
+        var payable = orders.Where(order => order.Status != OrderStatus.Cancelled && order.Status != OrderStatus.Paid).ToArray();
         if (payable.Length == 0) return null;
         var total = payable.Sum(Total);
         if (request.Total != total) throw new InvalidOperationException("O total da comanda mudou. Atualize o caixa antes de receber.");
@@ -197,6 +195,8 @@ public sealed class OrderRepository(IsmDbContext context) : IOrderRepository, IT
             order.UpdatedAtUtc = now;
             order.Version++;
         }
+
+        await DeductStockAsync(restaurantId, payable, now, cancellationToken);
 
         await using var transaction = context.Database.IsRelational()
             ? await context.Database.BeginTransactionAsync(global::System.Data.IsolationLevel.Serializable, cancellationToken)
@@ -232,7 +232,142 @@ public sealed class OrderRepository(IsmDbContext context) : IOrderRepository, IT
 
     private static decimal Total(Order order) => order.Items.Sum(item => item.UnitPrice * item.Quantity);
     private static OpenTabResponse ToOpenTab(Tab tab, IReadOnlyCollection<Order> orders) =>
-        new(tab.Id, tab.TableReference, orders.Where(order => order.Status == OrderStatus.Completed).Sum(Total),
-            orders.All(order => order.Status == OrderStatus.Completed), orders.Select(order => order.Id).ToArray());
+        new(tab.Id, tab.TableReference, orders.Sum(Total),
+            orders.Count > 0 && orders.Any(order => order.Status != OrderStatus.Cancelled), orders.Select(order => order.Id).ToArray());
     private static TabPaymentResponse ToPayment(Tab tab) => new(tab.Id, tab.PaymentMethod, tab.Total, tab.PaidAtUtc!.Value);
+
+    public async Task<OpenTabResponse?> ReopenAsync(int restaurantId, int tabId, CancellationToken cancellationToken = default)
+    {
+        var gate = PaymentGates.GetOrAdd($"{restaurantId}:{tabId}", _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            var strategy = context.Database.CreateExecutionStrategy();
+            return await strategy.ExecuteAsync(() =>
+            {
+                context.ChangeTracker.Clear();
+                return ReopenCoreAsync(restaurantId, tabId, cancellationToken);
+            });
+        }
+        finally { gate.Release(); }
+    }
+
+    private async Task<OpenTabResponse?> ReopenCoreAsync(int restaurantId, int tabId, CancellationToken cancellationToken)
+    {
+        var tab = await context.Tabs.FirstOrDefaultAsync(candidate => candidate.RestaurantId == restaurantId && candidate.Id == tabId, cancellationToken);
+        if (tab is null) return null;
+        if (!tab.PaidAtUtc.HasValue) return null;
+
+        var hasOtherOpen = await context.Tabs.AnyAsync(t => t.RestaurantId == restaurantId && t.OpenTableReference == tab.TableReference, cancellationToken);
+        if (hasOtherOpen)
+            throw new InvalidOperationException("Já existe uma nova comanda aberta para esta mesa.");
+
+        var orders = await context.Orders.Include(o => o.Items)
+            .Where(o => o.RestaurantId == restaurantId && o.PaidTabId == tab.Id)
+            .ToListAsync(cancellationToken);
+
+        var now = DateTime.UtcNow;
+        tab.PaidAtUtc = null;
+        tab.IdempotencyKey = null;
+        tab.OpenTableReference = tab.TableReference;
+        tab.UpdatedAtUtc = now;
+
+        foreach (var order in orders)
+        {
+            order.Status = OrderStatus.Completed;
+            order.PaidTabId = null;
+            order.PaidAtUtc = null;
+            order.PaymentMethod = PaymentMethod.Unspecified;
+            order.UpdatedAtUtc = now;
+            order.Version++;
+        }
+
+        await RestoreStockAsync(restaurantId, orders, now, cancellationToken);
+
+        await using var transaction = context.Database.IsRelational()
+            ? await context.Database.BeginTransactionAsync(global::System.Data.IsolationLevel.Serializable, cancellationToken)
+            : null;
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            if (transaction is not null) await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+
+        return ToOpenTab(tab, orders);
+    }
+
+    private async Task DeductStockAsync(int restaurantId, IReadOnlyCollection<Order> orders, DateTime now, CancellationToken cancellationToken)
+    {
+        var dishIds = orders.SelectMany(o => o.Items).Select(i => i.DishId).Distinct().ToArray();
+        if (dishIds.Length == 0) return;
+
+        var dishIngredients = await context.DishIngredients.AsNoTracking()
+            .Where(di => dishIds.Contains(di.DishId))
+            .ToListAsync(cancellationToken);
+
+        if (dishIngredients.Count == 0) return;
+
+        var consumption = new Dictionary<int, decimal>();
+        foreach (var item in orders.SelectMany(o => o.Items))
+        {
+            foreach (var ing in dishIngredients.Where(di => di.DishId == item.DishId))
+            {
+                consumption[ing.ProductId] = consumption.GetValueOrDefault(ing.ProductId) + (ing.Quantity * item.Quantity);
+            }
+        }
+
+        var productIds = consumption.Keys.ToArray();
+        var products = await context.Products
+            .Where(p => p.RestaurantId == restaurantId && productIds.Contains(p.Id))
+            .ToListAsync(cancellationToken);
+
+        foreach (var product in products)
+        {
+            if (consumption.TryGetValue(product.Id, out var consumed))
+            {
+                product.CurrentQuantity -= consumed;
+                product.UpdatedAtUtc = now;
+            }
+        }
+    }
+
+    private async Task RestoreStockAsync(int restaurantId, IReadOnlyCollection<Order> orders, DateTime now, CancellationToken cancellationToken)
+    {
+        var dishIds = orders.SelectMany(o => o.Items).Select(i => i.DishId).Distinct().ToArray();
+        if (dishIds.Length == 0) return;
+
+        var dishIngredients = await context.DishIngredients.AsNoTracking()
+            .Where(di => dishIds.Contains(di.DishId))
+            .ToListAsync(cancellationToken);
+
+        if (dishIngredients.Count == 0) return;
+
+        var consumption = new Dictionary<int, decimal>();
+        foreach (var item in orders.SelectMany(o => o.Items))
+        {
+            foreach (var ing in dishIngredients.Where(di => di.DishId == item.DishId))
+            {
+                consumption[ing.ProductId] = consumption.GetValueOrDefault(ing.ProductId) + (ing.Quantity * item.Quantity);
+            }
+        }
+
+        var productIds = consumption.Keys.ToArray();
+        var products = await context.Products
+            .Where(p => p.RestaurantId == restaurantId && productIds.Contains(p.Id))
+            .ToListAsync(cancellationToken);
+
+        foreach (var product in products)
+        {
+            if (consumption.TryGetValue(product.Id, out var restored))
+            {
+                product.CurrentQuantity += restored;
+                product.UpdatedAtUtc = now;
+            }
+        }
+    }
 }

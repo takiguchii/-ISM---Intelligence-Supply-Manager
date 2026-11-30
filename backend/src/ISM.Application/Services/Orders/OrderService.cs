@@ -63,7 +63,7 @@ public sealed class OrderService(IOrderRepository orders, IDishRepository dishes
 
     public async Task<OrderResponse?> UpdateAsync(int id, UpdateOrderRequest request, CancellationToken cancellationToken = default)
     {
-        EnsureManager();
+        EnsureManagerOrCashier();
         var restaurantId = RestaurantId;
         if (string.IsNullOrWhiteSpace(request.TableReference) || request.TableReference.Trim().Length > 100 || request.Items is null || request.Items.Count is < 1 or > 100)
             throw new InvalidOperationException("Informe a comanda e pelo menos um item válido.");
@@ -93,7 +93,7 @@ public sealed class OrderService(IOrderRepository orders, IDishRepository dishes
 
     public async Task<bool> DeleteAsync(int id, CancellationToken cancellationToken = default)
     {
-        EnsureManager();
+        EnsureManagerOrCashier();
         var order = await orders.GetByIdAsync(RestaurantId, id, cancellationToken);
         if (order is null) return false;
         if (order.PaidTabId.HasValue) throw new InvalidOperationException("Pedidos pagos em uma comanda não podem ser excluídos.");
@@ -140,7 +140,14 @@ public sealed class OrderService(IOrderRepository orders, IDishRepository dishes
         if (!currentUser.IsManagerOrAbove) throw new UnauthorizedAccessException("Apenas administradores e gerentes podem gerenciar pedidos.");
     }
 
+    private void EnsureManagerOrCashier()
+    {
+        if (!currentUser.IsManagerOrAbove && currentUser.Role != IsmRoles.Cashier)
+            throw new UnauthorizedAccessException("Apenas administradores, gerentes ou caixas podem gerenciar pedidos.");
+    }
+
     private static OrderResponse Map(Order order, IReadOnlyDictionary<int, string>? names = null) => new(order.Id, order.RequestId, order.TableReference, order.Status, order.CreatedAtUtc, order.PaidAtUtc, order.Version, order.CreatedByUserId,
         order.CreatedByUserId.HasValue && names is not null && names.TryGetValue(order.CreatedByUserId.Value, out var name) ? name : null,
-        order.Items.Select(item => new OrderItemResponse(item.DishId, item.DishName, item.Quantity, item.UnitPrice, item.UnitCost, item.Observation)).ToArray());
+        order.Items.Select(item => new OrderItemResponse(item.DishId, item.DishName, item.Quantity, item.UnitPrice, item.UnitCost, item.Observation)).ToArray(),
+        order.PaidTabId);
 }

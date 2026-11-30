@@ -22,5 +22,7 @@ export const tabService = {
   pay: (tabId: number, idempotencyKey: string, paymentMethod: BackendPaymentMethod, total: number) =>
     apiClientWithAuth<TabPayment>(`/api/orders/tabs/${tabId}/payments`, {
       method: 'POST', body: { idempotencyKey, paymentMethod, total }
-    })
+    }),
+  reopen: (tabId: number) =>
+    apiClientWithAuth<OpenTab>(`/api/orders/tabs/${tabId}/reopen`, { method: 'POST' })
 }

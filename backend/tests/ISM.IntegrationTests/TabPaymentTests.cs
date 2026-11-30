@@ -6,6 +6,7 @@ using ISM.Application.DTOs.Dashboard;
 using ISM.Application.Security;
 using ISM.Domain.Modules.Menu.Entities;
 using ISM.Domain.Modules.Orders;
+using ISM.Domain.Modules.Stock.Entities;
 using ISM.Infrastructure.Data.Context;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -193,6 +194,96 @@ public sealed class TabPaymentTests(FoundationWebApplicationFactory factory) : I
         await ReadReceipt(await Pay(cashier, original.Id, payment));
         Assert.Equal(HttpStatusCode.NotFound, (await Pay(foreignCashier, original.Id, payment)).StatusCode);
         await ReadReceipt(await Pay(foreignCashier, foreign.Id, payment));
+    }
+
+    [Fact]
+    public async Task PayingTab_DeductsStock_AndReopeningTab_RestoresStock()
+    {
+        var productId = 94050;
+        var dishId = 94060;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IsmDbContext>();
+            var product = await db.Products.FindAsync(productId);
+            if (product is null)
+            {
+                db.Products.Add(new Product { Id = productId, RestaurantId = RestaurantId, Name = "Carne Moída", Unit = "kg", CurrentQuantity = 50m, MinimumQuantity = 10m, IsActive = true });
+            }
+            else
+            {
+                product.CurrentQuantity = 50m;
+            }
+
+            var dish = await db.Dishes.FindAsync(dishId);
+            if (dish is null)
+            {
+                db.Dishes.Add(new Dish { Id = dishId, RestaurantId = RestaurantId, CategoryId = 1, Name = "Hambúrguer", Price = 35m, IsActive = true });
+            }
+
+            if (!db.DishIngredients.Any(di => di.DishId == dishId && di.ProductId == productId))
+            {
+                db.DishIngredients.Add(new DishIngredient { DishId = dishId, ProductId = productId, Quantity = 0.25m });
+            }
+            await db.SaveChangesAsync();
+        }
+
+        var table = $"Mesa Estoque {Guid.NewGuid():N}";
+        using var waiter = Client(IsmRoles.Waiter);
+        using var chef = Client(IsmRoles.Chef);
+        using var cashier = Client(IsmRoles.Cashier);
+
+        var created = await waiter.PostAsJsonAsync("/api/orders", new CreateOrderRequest
+        {
+            RequestId = Guid.NewGuid(),
+            TableReference = table,
+            Items = [new() { DishId = dishId, Quantity = 2 }]
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var order = (await created.Content.ReadFromJsonAsync<OrderResponse>())!;
+
+        await chef.PutAsJsonAsync($"/api/orders/{order.Id}/status", new UpdateOrderStatusRequest(OrderStatus.Preparing, 0));
+        await chef.PutAsJsonAsync($"/api/orders/{order.Id}/status", new UpdateOrderStatusRequest(OrderStatus.Ready, 1));
+        await waiter.PutAsJsonAsync($"/api/orders/{order.Id}/status", new UpdateOrderStatusRequest(OrderStatus.Completed, 2));
+
+        var tab = await OpenTab(cashier, table);
+        Assert.Equal(70m, tab.Total);
+
+        // Pay tab -> Stock deducted: 50 - (2 * 0.25) = 49.5
+        var receipt = await ReadReceipt(await Pay(cashier, tab.Id, new Payment(Guid.NewGuid(), PaymentMethod.Cash, 70m)));
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IsmDbContext>();
+            var productAfterPay = await db.Products.FindAsync(productId);
+            Assert.Equal(49.5m, productAfterPay!.CurrentQuantity);
+        }
+
+        // Reopen tab -> Stock restored: 49.5 + (2 * 0.25) = 50
+        var reopenResp = await cashier.PostAsync($"/api/orders/tabs/{tab.Id}/reopen", null);
+        Assert.Equal(HttpStatusCode.OK, reopenResp.StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IsmDbContext>();
+            var productAfterReopen = await db.Products.FindAsync(productId);
+            Assert.Equal(50m, productAfterReopen!.CurrentQuantity);
+
+            var reopenedOrder = await db.Orders.FindAsync(order.Id);
+            Assert.Equal(OrderStatus.Completed, reopenedOrder!.Status);
+            Assert.Null(reopenedOrder.PaidTabId);
+        }
+    }
+
+    [Fact]
+    public async Task CashierCanUpdateItemsOnOpenOrder()
+    {
+        var (table, orderId) = await CreateCompletedOrder();
+        using var cashier = Client(IsmRoles.Cashier);
+
+        var updateResp = await cashier.PutAsJsonAsync($"/api/orders/{orderId}", new UpdateOrderRequest(table, [new UpdateOrderItemRequest(DishId, 3, null)], 3));
+        Assert.Equal(HttpStatusCode.OK, updateResp.StatusCode);
+        var updated = (await updateResp.Content.ReadFromJsonAsync<OrderResponse>())!;
+        Assert.Equal(3, updated.Items[0].Quantity);
     }
 
     private async Task<(string Table, int OrderId)> CreateCompletedOrder(string? table = null, int restaurantId = RestaurantId, decimal? price = null)

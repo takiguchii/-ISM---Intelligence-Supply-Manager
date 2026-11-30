@@ -58,6 +58,7 @@ export interface LegacyPayment {
   tableReference: string
   paidAtUtc: string | null
   amount: number
+  tabId?: number | null
 }
 
 export interface ShiftSummary {
@@ -241,7 +242,19 @@ export function createCashService(restaurantId: number, operatorId: number) {
         recalculate(details)
         return receipt
       })
-    }
+    },
+    recordTabPayment: (shiftId: number, orderId: number, requestId: string, parts: (Payment & { change: number })[]) => write(state => {
+      const details = openShift(state, shiftId)
+      const previous = (details.receipts as LocalReceipt[]).find(r => r.orderId === orderId && r.requestId === requestId)
+      if (previous) return previous
+      const receipt: LocalReceipt = {
+        id: state.nextId++, requestId, orderId, shiftId, operatorId, createdAtUtc: today(), payments: parts
+      }
+      details.receipts.unshift(receipt)
+      details.version++
+      recalculate(details)
+      return receipt
+    })
   }
 }
 

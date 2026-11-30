@@ -23,6 +23,7 @@ export interface Order {
   version: number;
   createdByUserId: number | null;
   createdByName: string | null;
+  paidTabId?: number | null;
   items: OrderItem[];
 }
 

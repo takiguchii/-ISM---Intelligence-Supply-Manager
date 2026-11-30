@@ -49,6 +49,16 @@ const groupedMenuItems = computed(() => {
 
 // Identificar item ativo
 const isItemActive = (item: NavigationItem) => {
+  if (item.route.includes("?")) {
+    const [path, query] = item.route.split("?");
+    const params = new URLSearchParams(query);
+    const tabParam = params.get("tab");
+    if (route.path === path) {
+      const currentTab = (route.query.tab as string) || "queue";
+      return currentTab === tabParam;
+    }
+    return false;
+  }
   if (item.route === "/" || item.route === "/dashboard") {
     return route.path === "/" || route.path === "/dashboard";
   }
@@ -288,6 +298,11 @@ const sidebarCollapsed = false;
               <!-- Financeiro / Wallet -->
               <svg v-else-if="item.icon === 'wallet'" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+              </svg>
+
+              <!-- Recebimentos / Receipt -->
+              <svg v-else-if="item.icon === 'receipt'" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 14l2 2 4-4m-7 8h10a2 2 0 002-2V4a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3-2 3 2 3-2 3 2" />
               </svg>
 
               <!-- Atendimento / Bandeja -->

@@ -48,6 +48,21 @@ public sealed class OrdersController(IOrderService orders, ITabStore tabs, ICurr
         }
     }
 
+    [HttpPost("tabs/{tabId:int}/reopen")]
+    [Authorize(Roles = IsmRoles.Cashier + "," + IsmRoles.Manager + "," + IsmRoles.Admin)]
+    public async Task<ActionResult<OpenTabResponse>> ReopenTab(int tabId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var tab = await tabs.ReopenAsync(currentUser.RestaurantId!.Value, tabId, cancellationToken);
+            return tab is null ? NotFound() : Ok(tab);
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new ProblemDetails { Status = StatusCodes.Status409Conflict, Detail = exception.Message });
+        }
+    }
+
     [HttpGet("admin")]
     [Authorize(Policy = IsmPolicies.RestaurantManagerOrAbove)]
     public async Task<ActionResult<OrderPage>> GetAdminPage([FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 10, [FromQuery] string? search = null, CancellationToken cancellationToken = default) =>
@@ -77,7 +92,7 @@ public sealed class OrdersController(IOrderService orders, ITabStore tabs, ICurr
     }
 
     [HttpPut("{id:int}")]
-    [Authorize(Policy = IsmPolicies.RestaurantManagerOrAbove)]
+    [Authorize(Roles = IsmRoles.Cashier + "," + IsmRoles.Manager + "," + IsmRoles.Admin)]
     public async Task<ActionResult<OrderResponse>> Update(int id, UpdateOrderRequest request, CancellationToken cancellationToken)
     {
         var order = await orders.UpdateAsync(id, request, cancellationToken);
@@ -85,7 +100,7 @@ public sealed class OrdersController(IOrderService orders, ITabStore tabs, ICurr
     }
 
     [HttpDelete("{id:int}")]
-    [Authorize(Policy = IsmPolicies.RestaurantManagerOrAbove)]
+    [Authorize(Roles = IsmRoles.Cashier + "," + IsmRoles.Manager + "," + IsmRoles.Admin)]
     public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken) =>
         await orders.DeleteAsync(id, cancellationToken) ? NoContent() : NotFound();
 }
