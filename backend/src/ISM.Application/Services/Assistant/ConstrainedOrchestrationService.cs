@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using ISM.Application.Agents;
+using ISM.Application.Services.Agents;
 
 namespace ISM.Application.Services.Assistant;
 
@@ -101,23 +102,65 @@ public sealed class ConstrainedOrchestrationService(
 
     private static void AddDomainIntents(List<OrchestrationPlanStep> steps, string question)
     {
-        if (question.Contains("faturamento", StringComparison.OrdinalIgnoreCase)
-            || question.Contains("receita", StringComparison.OrdinalIgnoreCase)
-            || question.Contains("despesa", StringComparison.OrdinalIgnoreCase)
-            || question.Contains("financeir", StringComparison.OrdinalIgnoreCase)
-            || question.Contains("fluxo de caixa", StringComparison.OrdinalIgnoreCase)
-            || question.Contains("vendas", StringComparison.OrdinalIgnoreCase)
-            || question.Contains("vendemos", StringComparison.OrdinalIgnoreCase)
-            || question.Contains("pedidos pagos", StringComparison.OrdinalIgnoreCase))
+        var lower = question.ToLowerInvariant();
+
+        // 1. Financeiro: Período específico (ontem, hoje, semana passada), previsão de faturamento ou resumo geral
+        if (AgentIntentRouter.TryResolveFinancePeriod(question, out var startUtc, out var endUtc))
+        {
+            steps.Add(new("finance-period", "finance", "finance.getPeriodSummary", JsonSerializer.SerializeToElement(new { startUtc, endUtc }), []));
+        }
+        else if (new[] { "previsão de faturamento", "previsao de faturamento", "previsão de receita", "previsao de receita", "estimar faturamento" }.Any(lower.Contains))
+        {
+            steps.Add(new("finance-forecast", "finance", "finance.forecastRevenue", JsonSerializer.SerializeToElement(new { }), []));
+        }
+        else if (new[] { "faturamento", "receita", "despesa", "financeir", "fluxo de caixa", "pedidos pagos", "vendemos" }.Any(lower.Contains))
+        {
             steps.Add(new("finance-1", "finance", "finance.getRevenueSummary", JsonSerializer.SerializeToElement(new { }), []));
+        }
 
+        // 2. Vendas de pratos & Demanda / Previsão do cardápio
+        var asksDishSales = new[] { "mais vendido", "mais vendidos", "menos vendido", "menos vendidos", "mais vendeu", "ranking de vendas", "lucro por prato", "vendeu bem", "vender bem", "vai vender", "venda de pratos" }.Any(lower.Contains);
+        var asksForecastOrStockPlan = (lower.Contains("prato") || lower.Contains("cardápio") || lower.Contains("cardapio"))
+            && new[] { "previs", "semana que vem", "próxima semana", "proxima semana", "programação", "programacao", "estocar", "estoque" }.Any(lower.Contains);
+
+        if (asksDishSales || asksForecastOrStockPlan)
+        {
+            var end = DateTime.UtcNow;
+            var start = end.AddDays(-7);
+            var isForecast = lower.Contains("previs") || lower.Contains("próxima semana") || lower.Contains("proxima semana") || lower.Contains("semana que vem") || lower.Contains("vai vender");
+            var isProfit = new[] { "lucro", "lucrativo" }.Any(lower.Contains);
+            var includeLeast = lower.Contains("menos vendido") || lower.Contains("menos vendidos");
+            steps.Add(new("sales-insights", "finance", "sales.getDishInsights", JsonSerializer.SerializeToElement(new { startUtc = start, endUtc = end, forecast = isForecast, profit = isProfit, includeLeast }), []));
+        }
+
+        // 3. Impacto do cardápio no estoque ou programação de insumos
+        if (asksForecastOrStockPlan || new[] { "impacto no estoque", "impacto do cardápio", "impacto do cardapio", "programação para", "programacao para", "quais tipos de estoque", "o que estocar", "saída de insumos" }.Any(lower.Contains))
+        {
+            steps.Add(new("stock-menu-impact", "stock", "stock.analyzeMenuImpact", JsonSerializer.SerializeToElement(new { }), []));
+        }
+
+        // 4. Estoque: produto específico ou visão geral do estoque
         if (TryReadId(question, "produto", out var productId)
-            && (question.Contains("estoque", StringComparison.OrdinalIgnoreCase) || question.Contains("saldo", StringComparison.OrdinalIgnoreCase) || question.Contains("produto", StringComparison.OrdinalIgnoreCase)))
+            && (lower.Contains("estoque") || lower.Contains("saldo") || lower.Contains("produto")))
+        {
             steps.Add(new("stock-1", "stock", "stock.getProduct", JsonSerializer.SerializeToElement(new { productId }), []));
+        }
+        else if (new[] { "como anda o estoque", "como está o estoque", "como esta o estoque", "estoque geral", "visão geral do estoque", "itens críticos", "itens criticos", "abaixo do mínimo" }.Any(lower.Contains)
+            || (lower.Contains("estoque") && !lower.Contains("produto") && !asksForecastOrStockPlan))
+        {
+            steps.Add(new("stock-overview", "stock", "stock.getOverview", JsonSerializer.SerializeToElement(new { }), []));
+        }
 
+        // 5. Precificação / Pratos: prato específico ou visão geral do cardápio
         if (TryReadId(question, "prato", out var dishId)
-            && (question.Contains("custo", StringComparison.OrdinalIgnoreCase) || question.Contains("cmv", StringComparison.OrdinalIgnoreCase) || question.Contains("preço", StringComparison.OrdinalIgnoreCase) || question.Contains("preco", StringComparison.OrdinalIgnoreCase)))
+            && (lower.Contains("custo") || lower.Contains("cmv") || lower.Contains("preço") || lower.Contains("preco")))
+        {
             steps.Add(new("pricing-1", "pricing", "pricing.getDishCost", JsonSerializer.SerializeToElement(new { dishId }), []));
+        }
+        else if (new[] { "resumo dos pratos", "todos os pratos", "pratos ativos", "cardápio", "cardapio" }.Any(lower.Contains) && !asksDishSales && !asksForecastOrStockPlan)
+        {
+            steps.Add(new("pricing-overview", "pricing", "pricing.getDishOverview", JsonSerializer.SerializeToElement(new { }), []));
+        }
     }
 
     private static bool TryReadId(string message, string label, out int id)

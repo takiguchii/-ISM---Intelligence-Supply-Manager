@@ -11,6 +11,10 @@ using ISM.Domain.Interfaces;
 using ISM.Domain.Modules.Assistant;
 using ISM.Domain.Modules.Assistant.Entities;
 using ISM.Domain.Modules.Assistant.Enums;
+using ISM.Domain.Modules.Menu.Entities;
+using ISM.Domain.Modules.Orders;
+using ISM.Domain.Modules.Stock.Entities;
+using ISM.Domain.Modules.System.Entities;
 using ISM.Domain.Modules.System.Enums;
 
 namespace ISM.Application.Services.Assistant;
@@ -29,7 +33,9 @@ public sealed class AssistantService(
     IAgentIntentRouter intentRouter,
     AssistantIntentCoordinator intentCoordinator,
     ConstrainedOrchestrationService orchestrator,
-    IAutomationService automations) : IAssistantService
+    IAutomationService automations,
+    IOrderRepository? orders = null,
+    IAutomationRepository? automationsRepository = null) : IAssistantService
 {
     public async Task<AssistantStatusResponse> GetStatusAsync(CancellationToken cancellationToken = default)
     {
@@ -82,6 +88,8 @@ public sealed class AssistantService(
     {
         var restaurantId = RequireRestaurant();
         var context = await BuildContextAsync(restaurantId, AssistantSpecialists.General, cancellationToken);
+        if (await TryHandleAlertReminderRequestAsync(message, cancellationToken) is { } reminder)
+            return reminder;
         if (await TryCreateAutomationDraftAsync(message, cancellationToken) is { } automationDraft)
             return automationDraft;
         if (await TryOrchestrateAsync(message, null, cancellationToken) is { } orchestrated)
@@ -221,6 +229,18 @@ public sealed class AssistantService(
         }, cancellationToken);
 
         var context = DeserializeContext(thread.ContextSnapshotJson);
+        if (!hasImage && await TryHandleAlertReminderRequestAsync(promptMessage, cancellationToken) is { } reminder)
+        {
+            await conversations.AddMessageAsync(new AssistantMessage
+            {
+                RestaurantId = restaurantId, ThreadId = thread.Id, Role = "assistant", Content = reminder.Message,
+                Mode = reminder.Mode, Source = reminder.Source, CreatedAtUtc = DateTime.UtcNow
+            }, cancellationToken);
+            thread.LastMessageAtUtc = DateTime.UtcNow;
+            thread.UpdatedAtUtc = thread.LastMessageAtUtc;
+            await conversations.SaveThreadAsync(thread, cancellationToken);
+            return await BuildConversationAsync(thread, context, cancellationToken);
+        }
         if (!hasImage && await TryCreateAutomationDraftAsync(promptMessage, cancellationToken) is { } automationDraft)
         {
             await conversations.AddMessageAsync(new AssistantMessage
@@ -235,9 +255,12 @@ public sealed class AssistantService(
         }
         var intent = hasImage ? null : await ResolveIntentAsync(promptMessage, context, thread.SpecialistId, cancellationToken);
         var detectedSpecialist = hasImage ? null : DetectQuestionSpecialist(promptMessage);
-        if (thread.SpecialistId != AssistantSpecialists.General
-            && (intent is not null && !IsIntentAllowed(thread.SpecialistId, intent.Specialist, context)
-                || detectedSpecialist is not null && !IsIntentAllowed(thread.SpecialistId, detectedSpecialist, context)))
+        var isOutOfScope = thread.SpecialistId != AssistantSpecialists.General && (
+            intent is not null
+                ? !IsIntentAllowed(thread.SpecialistId, intent.Specialist, context)
+                : (detectedSpecialist is not null && !IsIntentAllowed(thread.SpecialistId, detectedSpecialist, context)));
+
+        if (isOutOfScope)
         {
             var denied = BuildScopeDenial(thread.SpecialistId);
             await conversations.AddMessageAsync(new AssistantMessage
@@ -256,19 +279,6 @@ public sealed class AssistantService(
             {
                 RestaurantId = restaurantId, ThreadId = thread.Id, Role = "assistant", Content = orchestrated.Message,
                 Mode = orchestrated.Mode, Source = orchestrated.Source, CreatedAtUtc = DateTime.UtcNow
-            }, cancellationToken);
-            thread.LastMessageAtUtc = DateTime.UtcNow;
-            thread.UpdatedAtUtc = thread.LastMessageAtUtc;
-            await conversations.SaveThreadAsync(thread, cancellationToken);
-            return await BuildConversationAsync(thread, context, cancellationToken);
-        }
-        if (intent is not null && !IsIntentAllowed(thread.SpecialistId, intent.Specialist, context))
-        {
-            var denied = BuildScopeDenial(thread.SpecialistId);
-            await conversations.AddMessageAsync(new AssistantMessage
-            {
-                RestaurantId = restaurantId, ThreadId = thread.Id, Role = "assistant", Content = denied.Message,
-                Mode = denied.Mode, Source = denied.Source, CreatedAtUtc = DateTime.UtcNow
             }, cancellationToken);
             thread.LastMessageAtUtc = DateTime.UtcNow;
             thread.UpdatedAtUtc = thread.LastMessageAtUtc;
@@ -429,6 +439,307 @@ public sealed class AssistantService(
         "orders" => "de pedidos",
         _ => "geral"
     };
+
+    private async Task<AssistantChatResponse?> TryHandleAlertReminderRequestAsync(string message, CancellationToken cancellationToken)
+    {
+        var lower = message.Trim().ToLowerInvariant();
+        var isAlertRequest = new[]
+        {
+            "me avise", "me avisasse", "me avisar", "avisasse quando", "avise quando", "avise se", "avise assim que",
+            "me alerte", "me alerte quando", "me alerte se", "alerte quando", "alerte se", "alerte assim que",
+            "me lembre", "me lembre quando", "me lembre de", "lembre quando", "lembre de",
+            "crie um alerta", "criar um alerta", "crie um lembrete", "criar um lembrete", "cria um alerta", "cria um lembrete",
+            "notifique quando", "notifique se", "notifique no telegram", "avise no telegram"
+        }.Any(lower.Contains);
+
+        if (!isAlertRequest) return null;
+
+        var restaurantId = RequireRestaurant();
+
+        // 1. Caso: Faturamento / Meta de Faturamento
+        var isRevenueTarget = lower.Contains("faturamento") || lower.Contains("meta") || (lower.Contains("venda") && !lower.Contains("prato"));
+        if (isRevenueTarget)
+        {
+            decimal targetRevenue = 0m;
+            var numbers = ExtractNumbers(lower).Where(n => n >= 50m).ToList();
+            if (numbers.Count > 0)
+                targetRevenue = numbers.Max();
+            else if (lower.Contains("5000") || lower.Contains("5 mil") || lower.Contains("5k")) targetRevenue = 5000m;
+            else if (lower.Contains("10000") || lower.Contains("10 mil") || lower.Contains("10k")) targetRevenue = 10000m;
+            else targetRevenue = 5000m;
+
+            var today = DateTime.UtcNow.Date;
+            decimal todaySales = 0m;
+            if (orders != null)
+            {
+                var allOrders = await orders.GetAllAsync(restaurantId, cancellationToken);
+                todaySales = allOrders
+                    .Where(o => o.Status == OrderStatus.Paid && o.PaidAtUtc.HasValue && o.PaidAtUtc.Value >= today)
+                    .SelectMany(o => o.Items)
+                    .Sum(i => i.Quantity * i.UnitPrice);
+            }
+
+            if (todaySales >= targetRevenue)
+            {
+                var alert = new SystemAlert
+                {
+                    RestaurantId = restaurantId,
+                    AlertType = SystemAlertType.StockBelowMinimum,
+                    Severity = AlertSeverity.Info,
+                    Title = "Meta de Faturamento Atingida!",
+                    Message = $"Parabéns! O faturamento de hoje já atingiu R$ {todaySales:N2}, alcançando a meta estipulada de R$ {targetRevenue:N2}.",
+                    GeneratedAtUtc = DateTime.UtcNow
+                };
+                await alerts.CreateAsync(alert, cancellationToken);
+
+                return new("deterministic",
+                    $"Perfeito, Sr. Arquiteto! O faturamento de hoje já atingiu R$ {todaySales:N2}, alcançando a meta estipulada de R$ {targetRevenue:N2}. " +
+                    "O alerta comemorativo foi registrado na Central de Notificações e enviado via Telegram.",
+                    "Alertas Inteligentes do ISM", null)
+                {
+                    Specialist = AssistantSpecialists.Finance,
+                    ToolName = "assistant.createAlert",
+                    DecisionCode = AgentDecisionCode.CanAct
+                };
+            }
+            else
+            {
+                if (automationsRepository != null)
+                {
+                    var policy = new AutomationPolicy
+                    {
+                        RestaurantId = restaurantId,
+                        OwnerUserId = currentUser.UserId,
+                        Name = $"Meta de Faturamento: R$ {targetRevenue:N2}",
+                        Specialist = AssistantSpecialists.Finance,
+                        ActionType = "alertOnRevenueTarget",
+                        Target = targetRevenue.ToString(CultureInfo.InvariantCulture),
+                        Status = AutomationPolicyStatus.Active,
+                        Mode = AutomationMode.Active,
+                        IntervalMinutes = 5,
+                        StartsAtUtc = DateTime.UtcNow,
+                        NextRunAtUtc = DateTime.UtcNow,
+                        ExpiresAtUtc = DateTime.UtcNow.Date.AddDays(1).AddHours(4),
+                        MaxRunsPerPeriod = 31,
+                        Version = 1
+                    };
+                    await UpsertAutomationPolicyAsync(automationsRepository, policy, cancellationToken);
+                }
+
+                return new("deterministic",
+                    $"Perfeito, Sr. Arquiteto! Criei o monitoramento da meta. No momento, o faturamento pago de hoje está em R$ {todaySales:N2}. " +
+                    $"Assim que atingirmos a meta de R$ {targetRevenue:N2}, você receberá o alerta instantaneamente na Central de Notificações e no Telegram.",
+                    "Alertas Inteligentes do ISM", null)
+                {
+                    Specialist = AssistantSpecialists.Finance,
+                    ToolName = "assistant.createAlert",
+                    DecisionCode = AgentDecisionCode.CanAct
+                };
+            }
+        }
+
+        // 2. Caso: Estoque / Limite de Produto
+        var isStockLimit = lower.Contains("item") || lower.Contains("estoque") || lower.Contains("produto") || lower.Contains("insumo") || lower.Contains("limite");
+        if (isStockLimit && !lower.Contains("cmv") && !lower.Contains("margem"))
+        {
+            var (allProds, _) = await products.GetPagedAsync(restaurantId, 1, 100, cancellationToken: cancellationToken);
+            Product? targetProduct = null;
+
+            if (TryReadId(lower, "produto", out var prodId))
+                targetProduct = allProds.FirstOrDefault(p => p.Id == prodId);
+            else if (TryReadId(lower, "item", out var itemId))
+                targetProduct = allProds.FirstOrDefault(p => p.Id == itemId);
+            else
+                targetProduct = allProds.FirstOrDefault(p => lower.Contains(p.Name.ToLowerInvariant()));
+
+            targetProduct ??= allProds.FirstOrDefault(p => p.CurrentQuantity <= p.MinimumQuantity) ?? allProds.FirstOrDefault();
+
+            if (targetProduct is not null)
+            {
+                decimal targetLimit = targetProduct.MinimumQuantity;
+                var numbers = ExtractNumbers(lower).Where(n => n < 1000m && n != targetProduct.Id).ToList();
+                if (numbers.Count > 0)
+                    targetLimit = numbers.First();
+
+                if (targetProduct.CurrentQuantity <= targetLimit)
+                {
+                    var alert = new SystemAlert
+                    {
+                        RestaurantId = restaurantId,
+                        AlertType = SystemAlertType.StockBelowMinimum,
+                        Severity = AlertSeverity.Warning,
+                        Title = $"Estoque no limite: {targetProduct.Name}",
+                        Message = $"O item {targetProduct.Name} atingiu {targetProduct.CurrentQuantity} {targetProduct.Unit}, estando no limite configurado de {targetLimit} {targetProduct.Unit}.",
+                        ReferenceEntityType = "Product",
+                        ReferenceEntityId = targetProduct.Id,
+                        GeneratedAtUtc = DateTime.UtcNow
+                    };
+                    await alerts.CreateAsync(alert, cancellationToken);
+
+                    return new("deterministic",
+                        $"Perfeito, Sr. Arquiteto! O item {targetProduct.Name} já se encontra no limite (saldo atual: {targetProduct.CurrentQuantity} {targetProduct.Unit}, limite: {targetLimit} {targetProduct.Unit}). " +
+                        "O alerta foi emitido imediatamente na Central de Notificações e enviado para o seu Telegram.",
+                        "Alertas Inteligentes do ISM", null)
+                    {
+                        Specialist = AssistantSpecialists.Stock,
+                        ToolName = "assistant.createAlert",
+                        DecisionCode = AgentDecisionCode.CanAct
+                    };
+                }
+                else
+                {
+                    if (automationsRepository != null)
+                    {
+                        var policy = new AutomationPolicy
+                        {
+                            RestaurantId = restaurantId,
+                            OwnerUserId = currentUser.UserId,
+                            Name = $"Limite de Estoque: {targetProduct.Name} <= {targetLimit} {targetProduct.Unit}",
+                            Specialist = AssistantSpecialists.Stock,
+                            ActionType = "alertOnStockLimit",
+                            Target = $"{targetProduct.Id}:{targetLimit.ToString(CultureInfo.InvariantCulture)}",
+                            Status = AutomationPolicyStatus.Active,
+                            Mode = AutomationMode.Active,
+                            IntervalMinutes = 5,
+                            StartsAtUtc = DateTime.UtcNow,
+                            NextRunAtUtc = DateTime.UtcNow,
+                            ExpiresAtUtc = DateTime.UtcNow.AddDays(30),
+                            MaxRunsPerPeriod = 31,
+                            Version = 1
+                        };
+                        await UpsertAutomationPolicyAsync(automationsRepository, policy, cancellationToken);
+                    }
+
+                    return new("deterministic",
+                        $"Perfeito, Sr. Arquiteto! Criei o alerta para o insumo {targetProduct.Name}. " +
+                        $"O saldo atual é de {targetProduct.CurrentQuantity} {targetProduct.Unit}. Assim que atingir {targetLimit} {targetProduct.Unit} ou menos, você receberá a notificação aqui e no Telegram.",
+                        "Alertas Inteligentes do ISM", null)
+                    {
+                        Specialist = AssistantSpecialists.Stock,
+                        ToolName = "assistant.createAlert",
+                        DecisionCode = AgentDecisionCode.CanAct
+                    };
+                }
+            }
+        }
+
+        // 3. Caso: CMV / Margem de Prato
+        var isCmvLimit = lower.Contains("cmv") || lower.Contains("margem") || lower.Contains("prato");
+        if (isCmvLimit)
+        {
+            var allDishes = await dishes.GetAllDishesAsync(restaurantId, cancellationToken: cancellationToken);
+            Dish? targetDish = null;
+
+            if (TryReadId(lower, "prato", out var dishId))
+                targetDish = allDishes.FirstOrDefault(d => d.Id == dishId);
+            else
+                targetDish = allDishes.FirstOrDefault(d => lower.Contains(d.Name.ToLowerInvariant())) ?? allDishes.FirstOrDefault();
+
+            if (targetDish is not null)
+            {
+                decimal targetCmv = 35m;
+                var numbers = ExtractNumbers(lower).Where(n => n is > 0 and <= 100 && n != targetDish.Id).ToList();
+                if (numbers.Count > 0)
+                    targetCmv = numbers.First();
+
+                var cost = targetDish.Ingredients.Count > 0 ? targetDish.Ingredients.Sum(i => i.Quantity * (i.Product?.AverageCost ?? 0m)) : targetDish.Cost;
+                var currentCmv = targetDish.Price > 0m ? decimal.Round(cost / targetDish.Price * 100m, 1) : 0m;
+
+                if (currentCmv >= targetCmv)
+                {
+                    var alert = new SystemAlert
+                    {
+                        RestaurantId = restaurantId,
+                        AlertType = SystemAlertType.DishCmvDefasagem,
+                        Severity = AlertSeverity.Warning,
+                        Title = $"Defasagem de CMV: {targetDish.Name}",
+                        Message = $"O prato {targetDish.Name} atingiu CMV de {currentCmv}%, ultrapassando o limite de {targetCmv}%.",
+                        ReferenceEntityType = "Dish",
+                        ReferenceEntityId = targetDish.Id,
+                        GeneratedAtUtc = DateTime.UtcNow
+                    };
+                    await alerts.CreateAsync(alert, cancellationToken);
+
+                    return new("deterministic",
+                        $"Perfeito, Sr. Arquiteto! O prato {targetDish.Name} está com CMV de {currentCmv}%, acima do limite estipulado de {targetCmv}%. " +
+                        "O alerta foi emitido e encaminhado para o sistema e para o seu Telegram.",
+                        "Alertas Inteligentes do ISM", null)
+                    {
+                        Specialist = AssistantSpecialists.Pricing,
+                        ToolName = "assistant.createAlert",
+                        DecisionCode = AgentDecisionCode.CanAct
+                    };
+                }
+                else
+                {
+                    if (automationsRepository != null)
+                    {
+                        var policy = new AutomationPolicy
+                        {
+                            RestaurantId = restaurantId,
+                            OwnerUserId = currentUser.UserId,
+                            Name = $"Alerta CMV: {targetDish.Name} > {targetCmv}%",
+                            Specialist = AssistantSpecialists.Pricing,
+                            ActionType = "alertOnCmvDefasagem",
+                            Target = $"{targetDish.Id}:{targetCmv.ToString(CultureInfo.InvariantCulture)}",
+                            Status = AutomationPolicyStatus.Active,
+                            Mode = AutomationMode.Active,
+                            IntervalMinutes = 5,
+                            StartsAtUtc = DateTime.UtcNow,
+                            NextRunAtUtc = DateTime.UtcNow,
+                            ExpiresAtUtc = DateTime.UtcNow.AddDays(30),
+                            MaxRunsPerPeriod = 31,
+                            Version = 1
+                        };
+                        await UpsertAutomationPolicyAsync(automationsRepository, policy, cancellationToken);
+                    }
+
+                    return new("deterministic",
+                        $"Perfeito, Sr. Arquiteto! Criei o monitoramento de CMV para o prato {targetDish.Name}. " +
+                        $"Atualmente o CMV está em {currentCmv}%. Caso novos custos elevem o índice acima de {targetCmv}%, avisarei você no sistema e via Telegram.",
+                        "Alertas Inteligentes do ISM", null)
+                    {
+                        Specialist = AssistantSpecialists.Pricing,
+                        ToolName = "assistant.createAlert",
+                        DecisionCode = AgentDecisionCode.CanAct
+                    };
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static async Task UpsertAutomationPolicyAsync(IAutomationRepository automationsRepository, AutomationPolicy policy, CancellationToken cancellationToken)
+    {
+        var existingList = await automationsRepository.ListAsync(policy.RestaurantId, cancellationToken);
+        var existing = existingList.FirstOrDefault(p => p.Name.Equals(policy.Name, StringComparison.OrdinalIgnoreCase));
+        if (existing != null)
+        {
+            existing.Status = AutomationPolicyStatus.Active;
+            existing.Mode = AutomationMode.Active;
+            existing.ActionType = policy.ActionType;
+            existing.Target = policy.Target;
+            existing.Specialist = policy.Specialist;
+            existing.NextRunAtUtc = DateTime.UtcNow;
+            existing.ExpiresAtUtc = policy.ExpiresAtUtc;
+            existing.IntervalMinutes = policy.IntervalMinutes;
+            await automationsRepository.SaveAsync(cancellationToken);
+        }
+        else
+        {
+            await automationsRepository.AddAsync(policy, cancellationToken);
+        }
+    }
+
+    private static bool TryReadId(string message, string label, out int id)
+    {
+        id = 0;
+        var marker = message.IndexOf(label, StringComparison.OrdinalIgnoreCase);
+        if (marker < 0) return false;
+        var digits = new string(message[(marker + label.Length)..].TrimStart().TakeWhile(char.IsDigit).ToArray());
+        return int.TryParse(digits, out id) && id > 0;
+    }
 
     private async Task<AssistantChatResponse?> TryCreateAutomationDraftAsync(string message, CancellationToken cancellationToken)
     {

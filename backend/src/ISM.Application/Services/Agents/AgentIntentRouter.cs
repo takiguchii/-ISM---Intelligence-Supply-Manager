@@ -161,7 +161,7 @@ public sealed class AgentIntentRouter : IAgentIntentRouter
         return int.TryParse(digits, out id) && id > 0;
     }
 
-    private static bool TryResolveFinancePeriod(string message, out DateTime startUtc, out DateTime endUtc)
+    public static bool TryResolveFinancePeriod(string message, out DateTime startUtc, out DateTime endUtc)
     {
         endUtc = DateTime.UtcNow;
         startUtc = default;

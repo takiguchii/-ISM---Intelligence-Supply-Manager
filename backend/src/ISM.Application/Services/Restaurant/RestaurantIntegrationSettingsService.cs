@@ -1,4 +1,5 @@
 using ISM.Application.DTOs.Restaurant;
+using ISM.Application.Interfaces.Restaurant;
 using ISM.Application.Interfaces.Telegram;
 using ISM.Domain.Interfaces;
 using Microsoft.Extensions.Options;

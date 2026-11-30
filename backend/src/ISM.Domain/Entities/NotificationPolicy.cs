@@ -12,6 +12,6 @@ public static class NotificationPolicy
             SystemAlertType.StockRuptureRisk48h or SystemAlertType.StockBelowMinimum => user.NotifyStock,
             SystemAlertType.SupplierPriceSpike15Percent or SystemAlertType.SupplierBetterAlternative => user.NotifySuppliers,
             SystemAlertType.DishCmvDefasagem => user.NotifyMenu,
-            _ => false
+            _ => true
         });
 }
