@@ -146,8 +146,17 @@ public sealed class OrderService(IOrderRepository orders, IDishRepository dishes
             throw new UnauthorizedAccessException("Apenas administradores, gerentes ou caixas podem gerenciar pedidos.");
     }
 
-    private static OrderResponse Map(Order order, IReadOnlyDictionary<int, string>? names = null) => new(order.Id, order.RequestId, order.TableReference, order.Status, order.CreatedAtUtc, order.PaidAtUtc, order.Version, order.CreatedByUserId,
+    private static OrderResponse Map(Order order, IReadOnlyDictionary<int, string>? names = null) => new(
+        order.Id,
+        order.RequestId,
+        order.TableReference,
+        order.Status,
+        order.CreatedAtUtc,
+        order.PaidAtUtc,
+        order.Version,
+        order.CreatedByUserId,
         order.CreatedByUserId.HasValue && names is not null && names.TryGetValue(order.CreatedByUserId.Value, out var name) ? name : null,
         order.Items.Select(item => new OrderItemResponse(item.DishId, item.DishName, item.Quantity, item.UnitPrice, item.UnitCost, item.Observation)).ToArray(),
-        order.PaidTabId);
+        order.PaidTabId,
+        order.UpdatedAtUtc);
 }

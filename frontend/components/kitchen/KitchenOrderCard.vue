@@ -26,6 +26,14 @@ const date = (value: string) => new Date(value.endsWith('Z') ? value : `${value}
       @click="$emit('advance', order.id)">
       {{ updating ? 'Atualizando...' : order.status === OrderStatus.Submitted ? 'Iniciar preparo' : 'Despachar para o salão' }}
     </button>
-    <p v-else class="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">Pronto para retirada. Aguardando o garçom confirmar a entrega.</p>
+    <div v-else class="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-sm text-emerald-800 dark:text-emerald-200">
+      <div class="flex items-center gap-1.5 font-semibold text-xs">
+        <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
+        <span>Pronto para retirada</span>
+      </div>
+      <p class="mt-1 text-xs text-emerald-700 dark:text-emerald-300">
+        Despachado ao salão. O card desaparece automaticamente em alguns minutos.
+      </p>
+    </div>
   </article>
 </template>
