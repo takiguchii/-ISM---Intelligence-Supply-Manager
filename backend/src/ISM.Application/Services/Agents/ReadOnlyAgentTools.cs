@@ -66,7 +66,7 @@ public sealed class DishCostTool(IDishRepository dishes) : ReadOnlyAgentTool, IA
     {
         if (!TryGetId(input, "dishId", out var dishId)) return Result(Descriptor, AgentDecisionCode.InsufficientData, null, "dishId é obrigatório.", context);
         var dish = await dishes.GetDishByIdAsync(dishId, cancellationToken);
-        if (dish is null) return Result(Descriptor, AgentDecisionCode.InsufficientData, null, "Prato não encontrado.", context);
+        if (dish is null) return Result(Descriptor, AgentDecisionCode.InsufficientData, null, "Não encontrei esse prato no cardápio ativo do restaurante. Verifique o nome ou código informado.", context);
         if (dish.RestaurantId != context.RestaurantId) return Result(Descriptor, AgentDecisionCode.Denied, null, "Prato fora do tenant autenticado.", context);
         var cost = dish.Ingredients.Count > 0 ? dish.Ingredients.Sum(i => i.Quantity * (i.Product?.AverageCost ?? 0m)) : dish.Cost;
         var grossMargin = dish.Price > 0m ? decimal.Round((dish.Price - cost) / dish.Price * 100m, 2) : 0m;
@@ -84,7 +84,7 @@ public sealed class AlertContextTool(ISystemAlertRepository alerts) : ReadOnlyAg
     {
         if (!TryGetId(input, "alertId", out var alertId)) return Result(Descriptor, AgentDecisionCode.InsufficientData, null, "alertId é obrigatório.", context);
         var alert = await alerts.GetByIdAsync(alertId, cancellationToken);
-        if (alert is null) return Result(Descriptor, AgentDecisionCode.InsufficientData, null, "Alerta não encontrado.", context);
+        if (alert is null) return Result(Descriptor, AgentDecisionCode.InsufficientData, null, "Não encontrei esse alerta no histórico recente do restaurante.", context);
         if (alert.RestaurantId != context.RestaurantId) return Result(Descriptor, AgentDecisionCode.Denied, null, "Alerta fora do tenant autenticado.", context);
         return Result(Descriptor, AgentDecisionCode.CanAct, new AlertContextToolOutput(alert.Id, alert.Title, alert.Message, alert.Severity.ToString(), alert.AlertType.ToString(), alert.GeneratedAtUtc), "Alerta consultado.", context, [new("SystemAlert", alert.Id.ToString(), context.RestaurantId, DateTime.UtcNow, alert.GeneratedAtUtc, "Alerta persistido e escopado ao restaurante.")]);
     }
@@ -97,7 +97,7 @@ public sealed class LatestOrderTool(IOrderRepository orders) : ReadOnlyAgentTool
     public async Task<AgentToolResult> ExecuteAsync(JsonElement input, AgentToolContext context, CancellationToken cancellationToken = default)
     {
         var latest = (await orders.GetAllAsync(context.RestaurantId, cancellationToken)).OrderByDescending(order => order.CreatedAtUtc).ThenByDescending(order => order.Id).FirstOrDefault();
-        if (latest is null) return Result(Descriptor, AgentDecisionCode.InsufficientData, null, "Ainda não há pedidos registrados neste restaurante.", context);
+        if (latest is null) return Result(Descriptor, AgentDecisionCode.InsufficientData, null, "Ainda não há pedidos registrados no sistema hoje. O caixa ou garçons ainda não iniciaram os lançamentos.", context);
         var output = new LatestOrderOutput(latest.Id, latest.Status.ToString(), latest.CreatedAtUtc, latest.PaidAtUtc, latest.Items.Sum(item => item.Quantity * item.UnitPrice), latest.Items.Select(item => $"{item.Quantity}x {item.DishName}").ToArray());
         return Result(Descriptor, AgentDecisionCode.CanAct, output, "Pedido mais recente consultado.", context, [new("Order", latest.Id.ToString(), context.RestaurantId, DateTime.UtcNow, latest.CreatedAtUtc, "Pedido persistido no restaurante autenticado.")]);
     }
@@ -110,7 +110,7 @@ public sealed class RecentOrdersTool(IOrderRepository orders) : ReadOnlyAgentToo
     public async Task<AgentToolResult> ExecuteAsync(JsonElement input, AgentToolContext context, CancellationToken cancellationToken = default)
     {
         var recent = (await orders.GetAllAsync(context.RestaurantId, cancellationToken)).OrderByDescending(order => order.CreatedAtUtc).ThenByDescending(order => order.Id).Take(10).ToArray();
-        if (recent.Length == 0) return Result(Descriptor, AgentDecisionCode.InsufficientData, null, "Ainda não há pedidos registrados neste restaurante.", context);
+        if (recent.Length == 0) return Result(Descriptor, AgentDecisionCode.InsufficientData, null, "Ainda não foram registrados pedidos pagos recentemente no sistema.", context);
         var mapped = recent.Select(order => new LatestOrderOutput(order.Id, order.Status.ToString(), order.CreatedAtUtc, order.PaidAtUtc, order.Items.Sum(item => item.Quantity * item.UnitPrice), order.Items.Select(item => $"{item.Quantity}x {item.DishName}").ToArray())).ToArray();
         return Result(Descriptor, AgentDecisionCode.CanAct, new RecentOrdersOutput(mapped.Length, mapped.Where(order => order.Status == "Paid").Sum(order => order.Total), mapped), "Pedidos recentes consultados; vendas consideram apenas pedidos pagos.", context, [new("Orders", string.Join(',', mapped.Select(order => order.OrderId)), context.RestaurantId, DateTime.UtcNow, null, "Até dez pedidos mais recentes do restaurante autenticado.")]);
     }

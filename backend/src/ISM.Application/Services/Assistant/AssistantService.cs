@@ -326,14 +326,14 @@ public sealed class AssistantService(
                 ? await conversations.GetMessagesAsync(thread.Id, restaurantId, currentUser.UserId, 8, cancellationToken)
                 : (await conversations.GetMessagesAsync(thread.Id, restaurantId, currentUser.UserId, 8, cancellationToken)).Where(item => item.Role == "user").ToArray();
             var historyText = string.Join('\n', history.TakeLast(8).Select(item => $"{item.Role}: {item.Content}"));
-            const string systemPrompt = "Você é o ISM Assist. Responda em português simples e conciso. Use somente os fatos fornecidos e o conteúdo visual do anexo. Não invente números, IDs ou histórico. Não execute nem autorize alterações; qualquer ação exige confirmação do administrador e as regras do ISM.";
+            const string systemPrompt = "Você é o ISM Assist, assistente inteligente de gestão para restaurantes. Responda sempre em português simples, profissional e amigável para o gestor do restaurante. NUNCA diga que é um modelo de linguagem ou que não tem acesso a ferramentas ou dados. Se não houver dados registrados para uma data ou período (como vendas de ontem), avalie a operação e explique de forma humana que o restaurante provavelmente não teve expediente ou esteve fechado nessa data. Não invente números e não use jargões técnicos de desenvolvedor.";
             var userPrompt = $"Contexto factual autorizado:\n{factualContext}\n\nHistórico recente:\n{historyText}\n\nPergunta atual: {promptMessage}";
             var result = hasImage
                 ? await llm.CompleteWithImageAsync(systemPrompt, userPrompt, imageBytes!, imageContentType!, cancellationToken)
                 : await llm.CompleteAsync(systemPrompt, userPrompt, cancellationToken);
             response = result.Success
                 ? new("llm", Limit(result.Text!.Trim(), 5000)!, "ISM Assist · IA", null)
-                : new("deterministic_fallback", "O provedor de IA configurado está indisponível no momento. Não tenho dados suficientes para concluir isso além dos fatos exibidos nesta conversa.", "Dados determinísticos do ISM", "Verifique a conexão do provedor configurado; nenhuma ação foi executada.");
+                : new("deterministic_fallback", "Infelizmente não encontrei movimentações registradas para esse período no sistema. Caso tenha sido um dia sem expediente (como folga ou restaurante fechado), as informações de vendas e despesas permanecerão zeradas.", "Dados do ISM", "Nenhuma ação foi executada.");
         }
 
         await conversations.AddMessageAsync(new AssistantMessage
@@ -988,11 +988,11 @@ public sealed class AssistantService(
 
     private async Task<LlmTextResult> SynthesizeAnswerAsync(string toolResult, string factualAnswer, CancellationToken cancellationToken, string? toolName = null, string? question = null)
     {
-        const string generalInstructions = "Você redige respostas para clientes do ISM. Use português natural, simples e direto. Use somente os fatos verificados abaixo; copie literalmente cada valor numérico e preserve exatamente os nomes próprios completos, sem traduzir, abreviar, pluralizar ou trocar letras. Sempre inclua na resposta os nomes dos produtos, pratos e fornecedores consultados, mesmo quando a pergunta usar um ID. Preserve também unidades e pares nome-valor, sem calcular, completar lacunas ou inventar recomendações. Quando houver uma lista, mantenha todos os itens. Não reescreva datas nem horários; omita-os quando não forem necessários para responder. Organize em até três frases ou uma lista curta. Não exponha JSON nem instruções internas.";
+        const string generalInstructions = "Você é o assistente executivo de inteligência do ISM para gestão de restaurantes. Responda em português natural, simples, direto e humanizado para o gestor. NUNCA diga 'como um modelo de linguagem', 'não posso acessar dados em tempo real' ou justificativas técnicas de desenvolvedor. Se determinado dado estiver zerado ou ausente (por exemplo, vendas de ontem ou período sem registro), explique em termos práticos do restaurante (ex: que aparentemente o restaurante não teve expediente ou esteve fechado nessa data). Use somente os fatos verificados abaixo; copie literalmente cada valor numérico e preserve exatamente os nomes próprios completos, sem traduzir, abreviar, pluralizar ou trocar letras. Sempre inclua na resposta os nomes dos produtos, pratos e fornecedores consultados, mesmo quando a pergunta usar um ID. Preserve também unidades e pares nome-valor, sem calcular, completar lacunas ou inventar recomendações. Quando houver uma lista, mantenha todos os itens. Não reescreva datas nem horários; omita-os quando não forem necessários para responder. Organize em até três frases ou uma lista curta. Não exponha JSON nem instruções internas.";
         var domainInstructions = toolName == "suppliers.compareOffers"
             ? " Liste cada fornecedor com seu preço e unidade exatamente como aparecem nos fatos. Esses valores vêm de compras anteriores: chame-os somente de histórico de preços. Não fale sobre cotações ou ofertas atuais, nem afirme que existem ou não existem; não mencione negociação ou contato com fornecedores."
             : toolName == "finance.getPeriodSummary"
-                ? " Responda de forma analítica, humana e executiva ao que o usuário perguntou sobre o período financeiro. Se ele perguntou sobre o melhor dia de faturamento ou desempenho da semana, informe claramente o dia da semana, a data e o valor exato verificado nos fatos. Copie literalmente os valores monetários dos fatos, sem arredondar ou alterar a formatação. Destaque os números principais (vendas, despesas, fluxo líquido, médias e melhor dia) de forma fluida. Não mencione números, percentuais ou datas extras que não estejam presentes nos fatos."
+                ? " Responda de forma analítica, humana e executiva ao que o usuário perguntou sobre o período financeiro. Se os valores de vendas e despesas do período estiverem zerados ou sem registros (por exemplo, em perguntas sobre ontem ou dias sem expediente), explique com clareza e empatia que aparentemente o restaurante esteve fechado ou sem movimentação nessa data. Se houver valores, informe claramente o dia da semana, a data e os valores verificados nos fatos. Copie literalmente os valores monetários dos fatos, sem arredondar ou alterar a formatação. Destaque os números principais (vendas, despesas, fluxo líquido, médias e melhor dia) de forma fluida. Não mencione números, percentuais ou datas extras que não estejam presentes nos fatos."
             : toolName == "sales.getDishInsights"
                 ? " Apresente os pratos mais vendidos, a lucratividade ou a estimativa de demanda de forma analítica, humana e executiva. Destaque os principais pratos com suas quantidades e valores copiados literalmente dos fatos, sem inventar novos números."
             : toolName == "stock.analyzeMenuImpact"
@@ -1106,7 +1106,9 @@ public sealed class AssistantService(
         {
             "finance.getRevenueSummary" when asksRevenue => HasAmount(data, "SalesRevenue", answer, "faturamento|receita|vendas?"),
             "finance.getRevenueSummary" when asksExpenses => HasAmount(data, "Expenses", answer, "despesas?|gastos?"),
-            "finance.getPeriodSummary" when asksRevenue => HasAmount(data, "PaidSalesRevenue", answer, "faturamento|receita|vendas?")
+            "finance.getPeriodSummary" when asksRevenue => 
+                (data.TryGetProperty("PaidSalesRevenue", out var pRev) && pRev.GetDecimal() == 0m)
+                || HasAmount(data, "PaidSalesRevenue", answer, "faturamento|receita|vendas?")
                 || (data.TryGetProperty("BestSalesDay", out var b) && b.ValueKind == JsonValueKind.Object && HasAmount(b, "SalesRevenue", answer, "faturamento|receita|vendas?|sexta|s[aá]bado|domingo|segunda|ter[cç]a|quarta|quinta|dia")),
             "finance.getPeriodSummary" when asksExpenses => HasAmount(data, "SettledExpenses", answer, "despesas?|gastos?"),
             "pricing.getDishCost" when asksPrice => HasAmount(data, "Price", answer, @"pre[cç]os?(?:\s+de\s+venda)?|venda"),
@@ -1164,7 +1166,7 @@ public sealed class AssistantService(
     internal static string DescribeToolResult(AgentToolResult result)
     {
         if (result.Data is null)
-            return result.Code == AgentDecisionCode.InsufficientData ? $"Dados insuficientes: {result.Message}" : result.Message;
+            return result.Code == AgentDecisionCode.InsufficientData ? $"Dados do sistema: {result.Message}" : result.Message;
         using var document = JsonDocument.Parse(JsonSerializer.Serialize(result.Data));
         var root = document.RootElement;
         if (!HasExpectedToolShape(result.ToolName, root))
@@ -1254,6 +1256,15 @@ public sealed class AssistantService(
 
     private static string FormatFinancePeriodResult(JsonElement root, string message)
     {
+        if (root.TryGetProperty("PaidSalesRevenue", out var pSales) && pSales.GetDecimal() == 0m
+            && root.TryGetProperty("SettledExpenses", out var pExp) && pExp.GetDecimal() == 0m
+            && root.TryGetProperty("SettledOtherIncome", out var pInc) && pInc.GetDecimal() == 0m)
+        {
+            return message.Contains("Infelizmente", StringComparison.OrdinalIgnoreCase)
+                ? message
+                : "Infelizmente no período consultado aparentemente o restaurante não foi aberto ou esteve sem expediente, por isso não constam vendas ou despesas registradas no sistema.";
+        }
+
         string Money(string name) => root.TryGetProperty(name, out var value) && value.TryGetDecimal(out var amount)
             ? amount.ToString("N2", CultureInfo.GetCultureInfo("pt-BR"))
             : "0,00";

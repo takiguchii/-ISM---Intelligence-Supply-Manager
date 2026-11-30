@@ -179,7 +179,13 @@ public sealed class FinancePeriodTool(IFinanceEntryRepository entries, IOrderRep
         var income = periodEntries.Where(entry => entry.Type == FinanceEntryType.Income).Sum(entry => entry.Amount);
         var expenses = periodEntries.Where(entry => entry.Type == FinanceEntryType.Expense).Sum(entry => entry.Amount);
         if (periodEntries.Length == 0 && paidOrders.Length == 0)
-            return Result(Descriptor, AgentDecisionCode.InsufficientData, null, "Não há pedidos pagos ou lançamentos liquidados no período informado.", context);
+        {
+            var isYesterday = (end - start).TotalDays <= 2 && start.Date <= DateTime.UtcNow.Date.AddDays(-1) && end.Date >= DateTime.UtcNow.Date.AddDays(-1);
+            var periodDesc = isYesterday ? "ontem" : $"no período informado ({start:dd/MM/yyyy} a {end:dd/MM/yyyy})";
+            return Result(Descriptor, AgentDecisionCode.InsufficientData, null,
+                $"Infelizmente {periodDesc} aparentemente o restaurante não foi aberto ou esteve sem expediente, por isso não constam vendas de pedidos pagos ou despesas registradas no sistema.",
+                context);
+        }
 
         var dailySalesGroup = paidOrders
             .GroupBy(o => o.PaidAtUtc!.Value.Date)
