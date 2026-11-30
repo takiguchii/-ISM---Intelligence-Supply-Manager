@@ -127,8 +127,13 @@ assert.deepEqual(
 );
 
 const cashierNav = navigationForUser(cashierUser).map((item) => item.route);
-assert.deepEqual(cashierNav, ["/caixa"], "Cashier deve ter somente a tela de caixa na barra lateral");
+assert.deepEqual(
+  cashierNav,
+  ["/caixa?tab=queue", "/caixa?tab=current", "/caixa?tab=history", "/caixa?tab=legacy", "/cardapio"],
+  "Cashier deve ter as opções de operação de caixa e consulta de cardápio na barra lateral"
+);
 assert.equal(canAccessRoute(cashierUser, "/caixa"), true, "Cashier pode acessar /caixa");
+assert.equal(canAccessRoute(cashierUser, "/cardapio"), true, "Cashier pode consultar /cardapio");
 assert.equal(canAccessRoute(cashierUser, "/pedidos"), false, "Cashier não pode acessar /pedidos");
 assert.equal(canAccessRoute(cashierUser, "/estoque"), false, "Cashier não pode acessar /estoque");
 

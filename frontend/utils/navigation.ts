@@ -7,7 +7,8 @@ export type NavigationCategory =
   | "GESTÃO OPERACIONAL"
   | "FINANCEIRO"
   | "ADMINISTRAÇÃO"
-  | "MOVIMENTAÇÕES";
+  | "MOVIMENTAÇÕES"
+  | "OPERAÇÃO DE CAIXA";
 
 export type NavigationItem = {
   id: string;
@@ -59,6 +60,8 @@ export function canAccessRoute(user: User | null, path: string): boolean {
 
   if (path === "/chef" || path === "/cozinha") return user.role === "Chef" && !!user.restaurantId;
   if (path === "/garcom" || path === "/atendimento") return user.role === "Waiter" && !!user.restaurantId;
+  if (path === "/caixa" || path.startsWith("/caixa")) return user.role === "Cashier" && !!user.restaurantId;
+  if (path === "/cardapio") return (user.role === "Admin" || user.role === "Manager" || user.role === "Chef" || user.role === "Waiter" || user.role === "Cashier") && !!user.restaurantId;
 
   const item = navigationItems.find((candidate) => candidate.route === path);
   if (!item) return true;
@@ -69,6 +72,16 @@ export function canAccessRoute(user: User | null, path: string): boolean {
 export function navigationForUser(user: User | null): NavigationItem[] {
   if (!user || !isAppRole(user.role)) return [];
   const role = user.role;
+
+  if (role === "Cashier") {
+    return [
+      { id: "caixa-queue", label: "Fila de Comandas", icon: "tray", route: "/caixa?tab=queue", roles: ["Cashier"], category: "OPERAÇÃO DE CAIXA", requiresRestaurant: true },
+      { id: "caixa-shift", label: "Turno Atual", icon: "wallet", route: "/caixa?tab=current", roles: ["Cashier"], category: "OPERAÇÃO DE CAIXA", requiresRestaurant: true },
+      { id: "caixa-history", label: "Histórico de Turnos", icon: "clipboard-list", route: "/caixa?tab=history", roles: ["Cashier"], category: "OPERAÇÃO DE CAIXA", requiresRestaurant: true },
+      { id: "caixa-legacy", label: "Recebimentos", icon: "receipt", route: "/caixa?tab=legacy", roles: ["Cashier"], category: "OPERAÇÃO DE CAIXA", requiresRestaurant: true },
+      { id: "caixa-cardapio", label: "Consultar Cardápio", icon: "menu", route: "/cardapio", roles: ["Cashier"], category: "GESTÃO OPERACIONAL", requiresRestaurant: true }
+    ];
+  }
 
   const home = homeForUser(user);
   const homeItem: NavigationItem = {

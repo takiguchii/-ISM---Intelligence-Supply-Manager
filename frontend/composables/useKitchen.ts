@@ -12,8 +12,23 @@ export function useKitchen() {
   let revision = 0
   let query = 0
   let timer: ReturnType<typeof setInterval> | undefined
+  const now = ref(Date.now())
+  const READY_TIMEOUT_MS = 5.5 * 60 * 1000 // 5.5 minutos (5 a 6 minutos) para auto-dismiss de prontos
+
   const activeOrders = computed(() => orders.value
-    .filter(order => [OrderStatus.Submitted, OrderStatus.Preparing, OrderStatus.Ready].includes(order.status))
+    .filter(order => {
+      if (![OrderStatus.Submitted, OrderStatus.Preparing, OrderStatus.Ready].includes(order.status)) {
+        return false
+      }
+      // Se estiver pronto há mais de 5 a 6 minutos, remove automaticamente da visão da cozinha
+      if (order.status === OrderStatus.Ready && order.updatedAtUtc) {
+        const readyTime = new Date(order.updatedAtUtc.endsWith('Z') ? order.updatedAtUtc : `${order.updatedAtUtc}Z`).getTime()
+        if (!isNaN(readyTime) && now.value - readyTime > READY_TIMEOUT_MS) {
+          return false
+        }
+      }
+      return true
+    })
     .sort((a, b) => a.createdAtUtc.localeCompare(b.createdAtUtc) || a.id - b.id))
 
   function message(cause: unknown) {
@@ -51,7 +66,8 @@ export function useKitchen() {
     try {
       const saved = await orderService.updateStatus(order, next)
       if (!disposed) {
-        orders.value = orders.value.map(item => item.id === saved.id ? saved : item)
+        const withUpdated = { ...saved, updatedAtUtc: saved.updatedAtUtc || new Date().toISOString() }
+        orders.value = orders.value.map(item => item.id === saved.id ? withUpdated : item)
         feedback.value = next === OrderStatus.Ready
           ? `Pedido #${saved.id} despachado para o salão. O garçom já pode confirmar a entrega.`
           : `Preparo do pedido #${saved.id} iniciado.`
@@ -68,7 +84,10 @@ export function useKitchen() {
     }
   }
 
-  function onVisible() { if (!document.hidden) void refresh() }
+  function onVisible() {
+    now.value = Date.now()
+    if (!document.hidden) void refresh()
+  }
   onMounted(() => {
     void refresh()
     timer = setInterval(onVisible, 10000)
