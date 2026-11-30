@@ -310,7 +310,7 @@ public static class DbSeeder
                 Category: catEntrada,
                 Desc: "Pão italiano tostado com cobertura de tomates frescos marinados no azeite de oliva extra virgem e queijo mussarela gratinado.",
                 Price: 28.00m, Cost: 8.50m, Highlight: true, Order: 1,
-                Image: "https://images.unsplash.com/photo-1572695157366-5e585ab2b69f",
+                Image: "https://images.unsplash.com/photo-1572695157366-5e585ab2b69f?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Tomate Italiano Fresco", 0.15m), ("Queijo Mussarela Fatiado", 0.08m), ("Azeite de Oliva Extra Virgem", 0.03m) }
             ),
             (
@@ -318,7 +318,7 @@ public static class DbSeeder
                 Category: catEntrada,
                 Desc: "Salmão fresco picado na ponta da faca com cubos de avocado temperados, raspas de limão siciliano e azeite trufado.",
                 Price: 48.00m, Cost: 16.50m, Highlight: true, Order: 2,
-                Image: "https://images.unsplash.com/photo-1534422298391-e4f8c172dddb",
+                Image: "https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Salmão Fresco em Filé", 0.14m), ("Abacate / Avocado Maduro", 0.08m), ("Azeite de Oliva Extra Virgem", 0.02m) }
             ),
             (
@@ -326,7 +326,7 @@ public static class DbSeeder
                 Category: catEntrada,
                 Desc: "Finas lâminas de filé mignon cru temperadas com azeite de oliva, alcaparras, rúcula e lascas de queijo parmesão.",
                 Price: 46.00m, Cost: 14.80m, Highlight: false, Order: 3,
-                Image: "https://images.unsplash.com/photo-1544025162-d76694265947",
+                Image: "https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Filé Mignon Bovino", 0.12m), ("Queijo Parmesão Ralado Grosso", 0.04m), ("Azeite de Oliva Extra Virgem", 0.03m) }
             ),
             (
@@ -334,7 +334,7 @@ public static class DbSeeder
                 Category: catEntrada,
                 Desc: "Pastéis japoneses recheados com lombo suíno temperado e legumes selecionados, tostados na chapa e servidos com molho ponzu.",
                 Price: 34.00m, Cost: 9.80m, Highlight: false, Order: 4,
-                Image: "https://images.unsplash.com/photo-1496116218417-1a781b1c416c",
+                Image: "https://images.unsplash.com/photo-1496116218417-1a781b1c416c?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Farinha de Trigo Especial", 0.10m), ("Cebola Roxa", 0.05m), ("Azeite de Oliva Extra Virgem", 0.02m) }
             ),
             (
@@ -342,7 +342,7 @@ public static class DbSeeder
                 Category: catEntrada,
                 Desc: "Cubos de peixe fresco marinados em leite de tigre cítrico com cebola roxa, coentro fresco e pimenta dedo-de-moça.",
                 Price: 52.00m, Cost: 17.20m, Highlight: true, Order: 5,
-                Image: "https://images.unsplash.com/photo-1535400255456-984241443b29",
+                Image: "https://images.unsplash.com/photo-1535400255456-984241443b29?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Salmão Fresco em Filé", 0.12m), ("Camarão Rosa Médio Limpo", 0.05m), ("Cebola Roxa", 0.06m), ("Limão Tahiti Fresco", 0.08m) }
             ),
 
@@ -352,7 +352,7 @@ public static class DbSeeder
                 Category: catPrincipal,
                 Desc: "Medalhão nobre de filé mignon grelhado na manteiga com redução de vinho madeira, servido com arroz branco soltinho e batatas coradas.",
                 Price: 78.90m, Cost: 28.50m, Highlight: true, Order: 6,
-                Image: "https://images.unsplash.com/photo-1558030006-450675393462",
+                Image: "https://images.unsplash.com/photo-1558030006-450675393462?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Filé Mignon Bovino", 0.25m), ("Arroz Agulhinha Tipo 1", 0.15m), ("Batata Inglesa Especial", 0.15m), ("Azeite de Oliva Extra Virgem", 0.03m) }
             ),
             (
@@ -360,7 +360,7 @@ public static class DbSeeder
                 Category: catPrincipal,
                 Desc: "Posta de salmão fresco grelhado com crosta de ervas finas e legumes nobres salteados no azeite extra virgem.",
                 Price: 89.00m, Cost: 35.00m, Highlight: true, Order: 7,
-                Image: "https://images.unsplash.com/photo-1467003909585-2f8a72700288",
+                Image: "https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Salmão Fresco em Filé", 0.25m), ("Azeite de Oliva Extra Virgem", 0.04m), ("Batata Inglesa Especial", 0.10m) }
             ),
             (
@@ -368,7 +368,7 @@ public static class DbSeeder
                 Category: catPrincipal,
                 Desc: "Arroz arbóreo preparado lentamente em caldo de crustáceos com camarões rosa salteados, toque de limão siciliano e parmesão grana.",
                 Price: 74.00m, Cost: 24.50m, Highlight: true, Order: 8,
-                Image: "https://images.unsplash.com/photo-1633964913295-ceb43826e7c9",
+                Image: "https://images.unsplash.com/photo-1633964913295-ceb43826e7c9?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Camarão Rosa Médio Limpo", 0.18m), ("Arroz Agulhinha Tipo 1", 0.15m), ("Queijo Parmesão Ralado Grosso", 0.05m), ("Limão Tahiti Fresco", 0.04m) }
             ),
             (
@@ -376,7 +376,7 @@ public static class DbSeeder
                 Category: catPrincipal,
                 Desc: "Corte nobre de picanha grelhada com sal grosso servida com arroz branco, farofa de ovos e vinagrete especial da casa.",
                 Price: 84.90m, Cost: 31.00m, Highlight: true, Order: 9,
-                Image: "https://images.unsplash.com/photo-1594041680534-e8c8cdebd659",
+                Image: "https://images.unsplash.com/photo-1594041680534-e8c8cdebd659?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Picanha Bovina Nobre", 0.25m), ("Arroz Agulhinha Tipo 1", 0.15m), ("Tomate Italiano Fresco", 0.08m), ("Cebola Roxa", 0.05m) }
             ),
             (
@@ -384,7 +384,7 @@ public static class DbSeeder
                 Category: catPrincipal,
                 Desc: "Arroz branco soltinho, feijão carioca temperado, filé de frango grelhado e vinagrete de tomate fresco.",
                 Price: 34.90m, Cost: 11.80m, Highlight: false, Order: 10,
-                Image: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c",
+                Image: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Arroz Agulhinha Tipo 1", 0.20m), ("Feijão Carioca Especial", 0.15m), ("Peito de Frango Resfriado", 0.20m), ("Tomate Italiano Fresco", 0.08m) }
             ),
             (
@@ -392,7 +392,7 @@ public static class DbSeeder
                 Category: catPrincipal,
                 Desc: "Tentáculos de polvo cozidos no ponto e finalizados na brasa com azeite de páprica doce e batatas ao murro douradas.",
                 Price: 98.00m, Cost: 38.00m, Highlight: true, Order: 11,
-                Image: "https://images.unsplash.com/photo-1565680018434-b513d5e5fd47",
+                Image: "https://images.unsplash.com/photo-1565680018434-b513d5e5fd47?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Polvo Limpo Congelado", 0.25m), ("Batata Inglesa Especial", 0.20m), ("Azeite de Oliva Extra Virgem", 0.05m) }
             ),
 
@@ -402,7 +402,7 @@ public static class DbSeeder
                 Category: catOriental,
                 Desc: "Seleção premium do chef: 8 fatias de sashimi de salmão, 4 niguiris de salmão maçaricado, 4 uramakis e 8 hot rolls crocantes.",
                 Price: 108.00m, Cost: 36.00m, Highlight: true, Order: 12,
-                Image: "https://images.unsplash.com/photo-1579871494447-9811cf80d66c",
+                Image: "https://images.unsplash.com/photo-1579871494447-9811cf80d66c?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Salmão Fresco em Filé", 0.28m), ("Arroz Japonês Especial Koshihikari", 0.20m), ("Alga Marinha Nori (pacote 100 folhas)", 0.04m), ("Cream Cheese Gourmet Especial", 0.05m) }
             ),
             (
@@ -410,7 +410,7 @@ public static class DbSeeder
                 Category: catOriental,
                 Desc: "Rolinho empanado e frito recheado com salmão e cream cheese cremoso, finalizado com molho tarê especial e cebolinha.",
                 Price: 38.00m, Cost: 12.50m, Highlight: true, Order: 13,
-                Image: "https://images.unsplash.com/photo-1617196034796-73dfa7b1fd56",
+                Image: "https://images.unsplash.com/photo-1617196034796-73dfa7b1fd56?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Salmão Fresco em Filé", 0.12m), ("Arroz Japonês Especial Koshihikari", 0.10m), ("Cream Cheese Gourmet Especial", 0.05m), ("Farinha de Trigo Especial", 0.05m) }
             ),
             (
@@ -418,7 +418,7 @@ public static class DbSeeder
                 Category: catOriental,
                 Desc: "Bowl havaiano com base de arroz japonês temperado, cubos generosos de salmão fresco, avocado, cream cheese e gergelim.",
                 Price: 56.00m, Cost: 18.00m, Highlight: true, Order: 14,
-                Image: "https://images.unsplash.com/photo-1546069901-d70311d9c02c",
+                Image: "https://images.unsplash.com/photo-1543339308-43e59d6b73a6?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Salmão Fresco em Filé", 0.15m), ("Arroz Japonês Especial Koshihikari", 0.15m), ("Abacate / Avocado Maduro", 0.08m), ("Cream Cheese Gourmet Especial", 0.04m) }
             ),
             (
@@ -426,7 +426,7 @@ public static class DbSeeder
                 Category: catOriental,
                 Desc: "Massa artesanal frita na wok com lâminas de filé mignon, frango, legumes crocantes e molho oriental aromatizado.",
                 Price: 46.00m, Cost: 13.50m, Highlight: false, Order: 15,
-                Image: "https://images.unsplash.com/photo-1603133872878-684f208fb84b",
+                Image: "https://images.unsplash.com/photo-1603133872878-684f208fb84b?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Filé Mignon Bovino", 0.08m), ("Peito de Frango Resfriado", 0.08m), ("Farinha de Trigo Especial", 0.12m), ("Cebola Roxa", 0.06m) }
             ),
             (
@@ -434,7 +434,7 @@ public static class DbSeeder
                 Category: catOriental,
                 Desc: "Cone crocante de alga nori recheado até a borda com salmão fresco em cubos, cream cheese gourmet e cebolinha picada.",
                 Price: 32.00m, Cost: 10.50m, Highlight: true, Order: 16,
-                Image: "https://images.unsplash.com/photo-1583623025817-d180a2221d0a",
+                Image: "https://images.unsplash.com/photo-1583623025817-d180a2221d0a?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Salmão Fresco em Filé", 0.10m), ("Arroz Japonês Especial Koshihikari", 0.06m), ("Alga Marinha Nori (pacote 100 folhas)", 0.01m), ("Cream Cheese Gourmet Especial", 0.03m) }
             ),
 
@@ -444,7 +444,7 @@ public static class DbSeeder
                 Category: catSobremesa,
                 Desc: "Bolo quente de chocolate belga com recheio cremoso e casca aveludada, acompanhado de sorvete artesanal de baunilha.",
                 Price: 32.00m, Cost: 8.90m, Highlight: true, Order: 17,
-                Image: "https://images.unsplash.com/photo-1624353365286-3f8d62daad51",
+                Image: "https://images.unsplash.com/photo-1624353365286-3f8d62daad51?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Chocolate Meio Amargo Belga 70%", 0.08m), ("Sorvete Artesanal de Baunilha", 0.10m), ("Farinha de Trigo Especial", 0.04m) }
             ),
             (
@@ -452,7 +452,7 @@ public static class DbSeeder
                 Category: catSobremesa,
                 Desc: "Fatia generosa de cheesecake ao estilo nova-iorquino com base crocante e calda artesanal de amoras, morangos e mirtilos.",
                 Price: 29.00m, Cost: 7.80m, Highlight: true, Order: 18,
-                Image: "https://images.unsplash.com/photo-1533134242443-d4fd215305ad",
+                Image: "https://images.unsplash.com/photo-1533134242443-d4fd215305ad?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Cream Cheese Gourmet Especial", 0.09m), ("Frutas Vermelhas Congeladas", 0.06m), ("Farinha de Trigo Especial", 0.03m) }
             ),
             (
@@ -460,7 +460,7 @@ public static class DbSeeder
                 Category: catSobremesa,
                 Desc: "Creme suave aerado com borda de biscoitos calypso e cobertura ganache brilhante de puro chocolate meio amargo.",
                 Price: 26.00m, Cost: 6.90m, Highlight: false, Order: 19,
-                Image: "https://images.unsplash.com/photo-1578985545062-69928b1d9587",
+                Image: "https://images.unsplash.com/photo-1578985545062-69928b1d9587?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Chocolate Meio Amargo Belga 70%", 0.06m), ("Leite Integral Pasteurizado", 0.08m), ("Farinha de Trigo Especial", 0.04m) }
             ),
             (
@@ -468,7 +468,7 @@ public static class DbSeeder
                 Category: catSobremesa,
                 Desc: "Sobremesa aerada e aveludada produzida com cacau nobre belga 70%, raspas de chocolate e toque suave de flor de sal.",
                 Price: 24.00m, Cost: 6.20m, Highlight: false, Order: 20,
-                Image: "https://images.unsplash.com/photo-1541781774459-bb2af2f05b55",
+                Image: "https://images.unsplash.com/photo-1579954115545-a95591f28bfc?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Chocolate Meio Amargo Belga 70%", 0.07m), ("Leite Integral Pasteurizado", 0.05m) }
             ),
             (
@@ -476,7 +476,7 @@ public static class DbSeeder
                 Category: catSobremesa,
                 Desc: "Massa crocante com camadas fartas de doce de leite artesanal cremoso, rodelas de banana fresca, chantilly leve e canela.",
                 Price: 26.00m, Cost: 7.20m, Highlight: true, Order: 21,
-                Image: "https://images.unsplash.com/photo-1587314168485-3236d6710814",
+                Image: "https://images.unsplash.com/photo-1587314168485-3236d6710814?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Doce de Leite Cremoso Gourmet", 0.08m), ("Banana Prata Fresca", 0.08m), ("Farinha de Trigo Especial", 0.03m) }
             ),
 
@@ -486,7 +486,7 @@ public static class DbSeeder
                 Category: catBebidas,
                 Desc: "Suco fresco 100% natural espremido na hora com laranjas selecionadas.",
                 Price: 12.00m, Cost: 3.20m, Highlight: false, Order: 22,
-                Image: "https://images.unsplash.com/photo-1600271886742-f049cd451bba",
+                Image: "https://images.unsplash.com/photo-1600271886742-f049cd451bba?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Laranja Pera Fresca", 0.50m) }
             ),
             (
@@ -494,7 +494,7 @@ public static class DbSeeder
                 Category: catBebidas,
                 Desc: "Suco natural e refrescante da polpa pura de maracujá com folhas frescas de hortelã maceradas e gelo filtrado.",
                 Price: 14.00m, Cost: 3.80m, Highlight: false, Order: 23,
-                Image: "https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd",
+                Image: "https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Maracujá Azedo Selecionado", 0.25m) }
             ),
             (
@@ -502,7 +502,7 @@ public static class DbSeeder
                 Category: catBebidas,
                 Desc: "Limonada suíça batida com limões tahiti selecionados, leite condensado e gelo cristalino, equilibrada e refrescante.",
                 Price: 13.50m, Cost: 3.50m, Highlight: true, Order: 24,
-                Image: "https://images.unsplash.com/photo-1523677011781-c91d1bbe2f9e",
+                Image: "https://images.unsplash.com/photo-1523677011781-c91d1bbe2f9e?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Limão Tahiti Fresco", 0.20m), ("Leite Integral Pasteurizado", 0.08m) }
             ),
             (
@@ -510,7 +510,7 @@ public static class DbSeeder
                 Category: catBebidas,
                 Desc: "Cerveja artesanal estilo India Pale Ale com aroma cítrico marcante, amargor presente e notas frutadas.",
                 Price: 24.00m, Cost: 9.80m, Highlight: true, Order: 25,
-                Image: "https://images.unsplash.com/photo-1608270546252-8c17b0754e0c",
+                Image: "https://images.unsplash.com/photo-1535958636474-b021ee887b13?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Cerveja Artesanal IPA 500ml", 1.00m) }
             ),
             (
@@ -518,7 +518,7 @@ public static class DbSeeder
                 Category: catBebidas,
                 Desc: "Garrafa de vinho fino tinto seco com passagem de 8 meses em carvalho francês, taninos macios e final persistente.",
                 Price: 120.00m, Cost: 45.00m, Highlight: true, Order: 26,
-                Image: "https://images.unsplash.com/photo-1510812431401-41d2bd2722f3",
+                Image: "https://images.unsplash.com/photo-1510812431401-41d2bd2722f3?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Vinho Tinto Cabernet Sauvignon Reserva", 1.00m) }
             ),
             (
@@ -526,7 +526,7 @@ public static class DbSeeder
                 Category: catBebidas,
                 Desc: "Café espresso encorpado extraído com grãos 100% arábica gourmet de torra média.",
                 Price: 8.50m, Cost: 1.80m, Highlight: false, Order: 27,
-                Image: "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd",
+                Image: "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Café Gourmet em Grãos", 0.02m) }
             ),
             (
@@ -534,7 +534,7 @@ public static class DbSeeder
                 Category: catBebidas,
                 Desc: "Autêntico sencha japonês servido em bule de cerâmica, com sabor herbal delicado e propriedades antioxidantes.",
                 Price: 9.00m, Cost: 2.00m, Highlight: false, Order: 28,
-                Image: "https://images.unsplash.com/photo-1576092768241-dec231879fc3",
+                Image: "https://images.unsplash.com/photo-1576092768241-dec231879fc3?auto=format&fit=crop&w=600&q=80",
                 Ingredients: new[] { ("Chá Verde Japonês Especial", 0.015m) }
             )
         };
@@ -580,8 +580,8 @@ public static class DbSeeder
         if (newDishesToSave.Count > 0)
         {
             await context.Dishes.AddRangeAsync(newDishesToSave);
-            await context.SaveChangesAsync();
         }
+        await context.SaveChangesAsync();
 
         // Recarrega todos os pratos após salvar novos
         var allDishes = await context.Dishes.Where(d => d.RestaurantId == restaurant.Id).ToListAsync();

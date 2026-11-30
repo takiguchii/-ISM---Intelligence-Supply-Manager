@@ -195,14 +195,21 @@ public sealed class DishService : IDishService
     }
 
     private static DishResponse Map(Dish dish)
-        => new(
+    {
+        var cost = dish.Cost > 0m
+            ? dish.Cost
+            : (dish.Ingredients.Count > 0
+                ? decimal.Round(dish.Ingredients.Sum(i => i.Quantity * (i.Product?.AverageCost ?? 0m)), 2)
+                : 0m);
+
+        return new(
             dish.Id,
             dish.RestaurantId,
             dish.CategoryId,
             dish.Name,
             dish.Description,
             dish.Price,
-            dish.Cost,
+            cost,
             dish.IsActive,
             dish.Highlight,
             dish.UrlImage,
@@ -213,4 +220,5 @@ public sealed class DishService : IDishService
                 .Select(ingredient => new DishIngredientResponse(ingredient.ProductId, ingredient.Quantity))
                 .ToArray(),
             dish.IFoodItemId);
+    }
 }
