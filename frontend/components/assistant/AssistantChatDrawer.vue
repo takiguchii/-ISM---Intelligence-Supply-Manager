@@ -2,11 +2,14 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useAssistantUi } from "~/composables/useAssistantUi";
 import { useAssistantChat } from "~/composables/useAssistantChat";
+import { useAuthStore } from "~/stores/auth";
 import AgentMascot2D from "~/components/assistant/AgentMascot2D.vue";
 import { moodForAlert, type AgentMood } from "~/types/agentExperience";
 
 const ui = useAssistantUi();
 const chat = useAssistantChat();
+const auth = useAuthStore();
+const userAvatar = computed(() => auth.user?.avatarDataUrl || null);
 const draft = ref("");
 const isChatOpen = computed(() => ui.chatOpen.value);
 const requestedOrigin = computed(() => ui.requestedAlert.value?.id ?? null);
@@ -142,7 +145,7 @@ onBeforeUnmount(() => { window.removeEventListener("keydown", handleKeydown); re
     <Transition name="assistant-chat">
       <div v-if="isChatOpen" class="fixed inset-0 z-[60]">
         <button class="assistant-chat-backdrop absolute inset-0 h-full w-full bg-zinc-950/35 backdrop-blur-[2px]" aria-label="Fechar chat" @click="ui.closeChat" />
-        <aside ref="dialogRef" class="assistant-chat-panel absolute inset-y-0 right-0 flex w-full max-w-[480px] flex-col border-l border-zinc-200/80 bg-white/95 shadow-2xl shadow-zinc-950/20 backdrop-blur-xl dark:border-zinc-800 dark:bg-zinc-950/95" role="dialog" aria-modal="true" aria-labelledby="assistant-chat-title" tabindex="-1">
+        <aside ref="dialogRef" class="assistant-chat-panel absolute inset-y-0 right-0 flex w-full max-w-[580px] flex-col border-l border-zinc-200/80 bg-white/95 shadow-2xl shadow-zinc-950/20 backdrop-blur-xl dark:border-zinc-800 dark:bg-zinc-950/95" role="dialog" aria-modal="true" aria-labelledby="assistant-chat-title" tabindex="-1">
           <header class="border-b border-zinc-200/80 px-5 pb-4 pt-[calc(1.25rem+env(safe-area-inset-top))] dark:border-zinc-800">
             <div class="flex items-center justify-between gap-4">
               <div class="flex min-w-0 items-center gap-3"><div class="flex h-12 w-14 items-center justify-center rounded-2xl bg-indigo-50 dark:bg-indigo-400/10"><AgentMascot2D :agent="chatAgent" :mood="chatMood" size="sm" /></div><div class="min-w-0"><p class="text-[10px] font-semibold uppercase tracking-[.18em] text-indigo-600 dark:text-indigo-300">{{ chatAgentLabel }}</p><h2 id="assistant-chat-title" class="mt-0.5 truncate text-lg font-semibold tracking-tight text-zinc-900 dark:text-white">Como posso ajudar?</h2><p class="mt-1 truncate text-xs text-zinc-500">{{ chat.status.value?.providerReachable ? `Conectado · ${chat.status.value.model}` : chat.status.value?.enabled ? 'Provedor de IA indisponível' : 'Conversação por IA desativada' }}</p></div></div>
@@ -155,7 +158,25 @@ onBeforeUnmount(() => { window.removeEventListener("keydown", handleKeydown); re
           <div class="min-h-0 flex-1 space-y-5 overflow-y-auto bg-gradient-to-b from-zinc-50/70 to-white px-5 py-6 dark:from-zinc-900/40 dark:to-zinc-950" aria-live="polite">
             <p v-if="chat.loadingHistory.value" class="py-10 text-center text-sm text-zinc-500">Carregando conversa…</p>
             <div v-else-if="!chat.messages.value.length" class="mx-auto flex max-w-xs flex-col items-center py-16 text-center"><span class="rounded-full border border-indigo-200 bg-white px-3 py-1 text-[10px] font-semibold uppercase tracking-[.16em] text-indigo-600 shadow-sm dark:border-indigo-400/20 dark:bg-zinc-900 dark:text-indigo-300">Pronto para ajudar</span><p class="mt-4 text-base font-semibold tracking-tight text-zinc-800 dark:text-zinc-100">Por onde começamos?</p><p class="mt-2 text-xs leading-5 text-zinc-500">Pergunte sobre os dados e alertas disponíveis no seu ISM.</p></div>
-            <div v-else class="space-y-5"><article v-for="message in chat.messages.value" :key="message.id" class="flex flex-col" :class="message.role === 'user' ? 'items-end' : 'items-start'"><p class="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">{{ message.role === 'user' ? 'Você' : 'ISM Assist' }}</p><div class="max-w-[90%] rounded-2xl px-4 py-3 text-[14px] leading-6 shadow-sm" :class="message.role === 'user' ? 'rounded-br-md bg-indigo-600 text-white shadow-indigo-900/10' : 'rounded-bl-md border border-zinc-200/80 bg-white text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200'"><p class="whitespace-pre-wrap break-words"><template v-for="(seg, idx) in parseFormattedSegments(message.content)" :key="idx"><strong v-if="seg.bold" class="font-semibold">{{ seg.text }}</strong><template v-else>{{ seg.text }}</template></template></p><p v-if="message.role === 'assistant' && message.mode" class="mt-2 border-t border-zinc-200/70 pt-1.5 text-[10px] opacity-55 dark:border-zinc-700">{{ message.source || (message.mode === 'llm' ? 'Assistente de IA' : 'Dados do ISM') }}</p></div></article><p v-if="chat.pending.value" class="animate-pulse px-1 text-xs text-zinc-500">Consultando informações autorizadas…</p></div>
+            <div v-else class="space-y-5">
+              <article v-for="message in chat.messages.value" :key="message.id" class="flex items-end gap-2.5" :class="message.role === 'user' ? 'flex-row-reverse' : 'flex-row'">
+                <div v-if="message.role !== 'user'" class="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-zinc-200/80 bg-indigo-50 shadow-sm dark:border-zinc-700 dark:bg-indigo-400/10" aria-hidden="true">
+                  <div class="scale-75"><AgentMascot2D :agent="chatAgent" :mood="chatMood" size="sm" /></div>
+                </div>
+                <div v-else class="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-indigo-600 text-[11px] font-semibold text-white shadow-sm ring-2 ring-indigo-100 dark:ring-indigo-900/50" aria-hidden="true">
+                  <img v-if="userAvatar" :src="userAvatar" alt="" class="h-full w-full object-cover" />
+                  <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-4 w-4"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z"/></svg>
+                </div>
+                <div class="flex min-w-0 max-w-[82%] flex-col" :class="message.role === 'user' ? 'items-end' : 'items-start'">
+                  <p class="mb-1 px-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">{{ message.role === 'user' ? 'Você' : 'ISM Assist' }}</p>
+                  <div class="w-full rounded-2xl px-4 py-3 text-[14px] leading-6 shadow-sm" :class="message.role === 'user' ? 'rounded-br-sm bg-indigo-600 text-white shadow-indigo-900/10' : 'rounded-bl-sm border border-zinc-200/80 bg-white text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200'">
+                    <p class="whitespace-pre-wrap break-words"><template v-for="(seg, idx) in parseFormattedSegments(message.content)" :key="idx"><strong v-if="seg.bold" class="font-semibold">{{ seg.text }}</strong><template v-else>{{ seg.text }}</template></template></p>
+                    <p v-if="message.role === 'assistant' && message.mode" class="mt-2 border-t border-zinc-200/70 pt-1.5 text-[10px] opacity-55 dark:border-zinc-700">{{ message.source || (message.mode === 'llm' ? 'Assistente de IA' : 'Dados do ISM') }}</p>
+                  </div>
+                </div>
+              </article>
+              <p v-if="chat.pending.value" class="animate-pulse px-1 text-xs text-zinc-500">Consultando informações autorizadas…</p>
+            </div>
           </div>
           <div v-if="chat.error.value" class="mx-5 mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/20 dark:text-red-300" role="alert">{{ chat.error.value }} <button type="button" class="ml-1 font-semibold underline underline-offset-2" @click="retry">Tentar novamente</button></div>
           <form class="assistant-composer-shell border-t border-zinc-200/80 bg-white/90 p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] dark:border-zinc-800 dark:bg-zinc-950/90" @submit.prevent="submit">
