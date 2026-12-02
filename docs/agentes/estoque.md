@@ -11,6 +11,7 @@ Gera alertas quando o saldo projetado alcança ruptura em até 48 horas ou fica 
 - `stock.getProduct`: saldo, mínimo e risco de um produto.
 - `stock.getOverview`: visão dos produtos e itens críticos, limitada a 50 itens.
 - `stock.analyzeReplenishment`: consumo negativo dos últimos 30 dias e sugestão de reposição; não compra nem altera estoque.
+- `stock.analyzeMenuImpact`: cruza pedidos pagos do período (30 dias por padrão, configurável até 90) com fichas técnicas e saldo atual para apontar insumos mais consumidos e em risco. Sem pedidos pagos ou fichas técnicas, retorna falta de dados; não baixa estoque.
 
 Todas as consultas validam o restaurante do produto contra o tenant autenticado.
 

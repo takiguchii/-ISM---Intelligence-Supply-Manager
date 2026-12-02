@@ -38,6 +38,7 @@ fornecedores, precificação e automações em dry-run -> alertas/auditoria.
 - A IA pode sintetizar fatos, mas os dados operacionais vêm dos repositórios e dos serviços do ISM.
 - As automações agendadas são simuladas; não executam ações externas nem mutações de negócio.
 - Falha ou ausência de dados deve aparecer como resposta parcial/insuficiente, sem fabricar números.
+- Além dos alertas de estoque, compras e CMV, há análises de impacto das vendas de pratos sobre o consumo e o risco de ruptura dos insumos.
 
 ## Código-fonte
 

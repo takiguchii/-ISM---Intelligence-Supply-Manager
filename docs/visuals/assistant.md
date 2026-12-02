@@ -1,8 +1,8 @@
-# Cocou e experiência visual do ISM Assist
+# Experiência visual do ISM Assist
 
 ## Princípios
 
-O Cocou é uma superfície de orientação do ISM Assist, não uma fonte de dados. A interface mantém o conteúdo operacional legível sem depender de animação, respeita `prefers-reduced-motion` e usa estados visuais coerentes com o estado real do assistente.
+O mascote 2D é uma superfície visual de orientação do ISM Assist, não uma fonte de dados. A interface mantém o conteúdo operacional legível sem depender de animação, respeita `prefers-reduced-motion` e usa estados visuais coerentes com o estado real do assistente.
 
 ## Componentes oficiais
 

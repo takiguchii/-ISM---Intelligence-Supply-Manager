@@ -1,35 +1,38 @@
-# Telegram
+# Integração com Telegram
 
-## O que faz
+O Telegram permite que usuários `Admin` e `Manager` vinculados ao restaurante consultem o ISM pelo assistente e recebam alertas. Cada vínculo é individual; grupos não recebem dados do restaurante.
 
-Permite conversar com o Assistente Orquestrador do ISM pelo bot do Telegram. A configuração do bot é feita no servidor; cada usuário vincula o próprio ID numérico à conta do ISM. O vínculo é associado ao restaurante do usuário e pode habilitar alertas.
+## Configurar o bot
 
-## Como conectar
+1. Crie um bot no Telegram usando o BotFather.
+2. No ambiente do backend, defina `TELEGRAM_ENABLED=true`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` e `TELEGRAM_BOT_ID`.
+3. Recrie o backend para aplicar as variáveis. Mantenha o token apenas em `.env` ou no gerenciador de segredos.
+4. Execute um único backend com o polling habilitado para cada bot.
 
-1. Confirme que o bot Telegram está configurado no servidor.
-2. Na tela **Integrações → Telegram**, descubra seu ID numérico usando o bot indicado na própria tela.
-3. Salve o ID e use **Testar Conexão**.
-4. Envie uma mensagem ao bot para iniciar a conversa.
-5. Ative ou desative Telegram no botão do cartão de integração.
+O ISM usa long polling. Não é necessário publicar uma URL webhook. Se o bot já tiver um webhook configurado, o poller informa a incompatibilidade; ele não remove o webhook automaticamente.
 
-## Fluxo
+## Vincular uma conta
 
-```text
-Usuário ISM informa ID numérico
-             |
-             v
-ISM salva vínculo usuário <-> Telegram <-> restaurante
-             |
-             v
-Mensagem no bot -> webhook Telegram -> ISM valida vínculo e estado
-                                             |
-                             +---------------+--------------+
-                             |                              |
-                        Assistente                    Alertas do restaurante
-```
+1. Entre no ISM como `Admin` ou `Manager` do restaurante e abra **Integrações → Telegram**.
+2. Use o bot indicado para consultar seu ID numérico com `/id` e informe esse ID na tela.
+3. Selecione **Conectar Telegram**. O ISM gera um link temporário de uso único.
+4. Abra o link no Telegram e pressione **Iniciar**. O vínculo só é confirmado quando o remetente corresponde ao ID informado.
+5. Ative o recebimento de alertas quando desejar. Para revogar o vínculo, use **Desconectar** ou `/desvincular`.
 
-Com a integração desligada, mensagens vinculadas deixam de ser atendidas e alertas Telegram desse restaurante não são encaminhados. Religar mantém o vínculo salvo. Desligar Telegram não desativa outros canais de alerta do usuário.
+Desativar o conector pausa as mensagens e alertas entregues pelo ISM, sem apagar o vínculo salvo. As preferências de outros canais não são alteradas.
 
-## Limites atuais
+## Consultas disponíveis
 
-O bot é configurado pela aplicação e compartilhado; não há um token individual por restaurante na tela. O usuário precisa estar vinculado e o servidor precisa ter as opções do bot configuradas.
+Com a conta vinculada, o usuário pode consultar pedidos, cardápio, alertas e informações da própria conta pelos comandos do bot. Texto livre segue para o assistente com o contexto autorizado do usuário e restaurante. Não há comandos para movimentar estoque, alterar pedidos, aprovar propostas ou efetuar pagamentos.
+
+A conversa livre exige um provedor de IA configurado e acessível. Sem ele, comandos de consulta continuam disponíveis e o assistente informa que a conversa não está disponível.
+
+## Segurança e operação
+
+- O token do BotFather fica apenas no backend e não é retornado pela API.
+- A identidade, o papel e o restaurante são conferidos para cada mensagem.
+- O vínculo pertence a um usuário e a um restaurante; mudança de restaurante, inativação do usuário ou perda do papel gerencial revoga o acesso.
+- O servidor guarda o cursor do polling para continuar após reinicializações. Em implantação com réplicas, apenas uma instância deve processar cada bot.
+- Conversas são armazenadas no ISM; mensagens enviadas também ficam sujeitas às políticas do Telegram.
+
+Para variáveis e endpoints, veja [Configuração local](../development/setup.md) e [Referência técnica do Telegram](../development/telegram.md).

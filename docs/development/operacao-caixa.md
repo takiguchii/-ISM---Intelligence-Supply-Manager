@@ -1,19 +1,27 @@
-# Operação de caixa local
+# Operação do caixa
 
-A rota `/caixa` é exclusiva do perfil `Cashier` (Caixa), sempre vinculado a um restaurante. Administradores e gerentes não recebem mais essa view no menu e são redirecionados caso tentem abrir a rota diretamente. Turnos, movimentações e comprovantes internos são armazenados no navegador por restaurante. Esta etapa não dá baixa no pagamento do pedido no servidor nem substitui a integração financeira.
+A rota `/caixa` é exclusiva do perfil `Cashier`, sempre vinculado a um restaurante. A fila mostra comandas abertas e os pedidos concluídos que podem ser recebidos. Administradores e gerentes podem usar as rotas de pagamento da API, mas a tela operacional do Caixa continua restrita ao `Cashier`.
 
-O Caixa pode consultar pedidos para localizar os pedidos concluídos e registrar o recebimento local. A API bloqueia criação, alteração de status, edição e exclusão de pedidos para esse perfil.
+## Receber uma comanda
 
-## Validação antes do recebimento
+1. Abra a comanda e confira mesa, pedidos, itens e total calculado pelo servidor.
+2. Selecione a forma de pagamento e, para dinheiro, informe o valor entregue para calcular o troco.
+3. Confirme o recebimento. A tela envia o pagamento para `POST /api/orders/tabs/{tabId}/payments`, com chave de idempotência.
+4. Após a confirmação do backend, o pedido é marcado como pago e o ISM guarda um comprovante interno associado ao turno local do navegador.
 
-Ao confirmar o modal, o serviço de caixa consulta `GET /api/orders/{id}`. Apenas pedidos que continuam entregues e com a mesma versão selecionada podem gerar um recebimento. O cálculo usa os preços retornados pelo servidor.
+Se a comanda mudar antes da confirmação, o backend devolve conflito e a fila precisa ser atualizada. A chave de idempotência evita duplicar o pagamento em uma repetição da mesma solicitação.
 
-Pedidos cancelados, pagos, removidos ou alterados bloqueiam a confirmação, fecham o modal e provocam uma atualização da fila. É necessário abrir o pedido novamente para conferir alterações. Falhas de rede ou da API mantêm o modal aberto para uma nova tentativa, sem gravar recibo ou movimentar o saldo. O turno e a duplicidade local também são conferidos no momento da gravação.
+## Pedidos e turnos
 
-Essa consulta reduz o uso de dados antigos, mas não cria uma transação entre servidor e armazenamento local: ainda pode haver alteração no servidor depois da consulta. A integração definitiva deve persistir recebimento e quitação no backend de forma atômica, com controle de versão e idempotência. Não há sincronização de turnos/recibos entre dispositivos nesta etapa.
+O Caixa pode editar ou remover pedidos ainda não pagos na fila, mas não pode criar pedidos nem alterar status pela rota administrativa de pedidos. Pedidos pagos não podem ser alterados ou removidos. Comandas pagas saem da fila aberta; seus pedidos e pagamentos permanecem no servidor para consulta e contabilização.
 
-## Verificação
+Abrir, movimentar e fechar turno, além dos comprovantes detalhados do Caixa, são dados locais do navegador e do restaurante selecionado. Não há sincronização de turnos entre dispositivos. O pagamento da comanda, por sua vez, é persistido pelo backend e sincronizado com o estado do pedido.
 
-Execute `npm run test:cash` dentro de `frontend`. Os testes cobrem alterações de status/versão durante o modal, exclusão, indisponibilidade da API, nova tentativa, pagamento misto com troco, duplicidade e fechamento do turno durante a consulta. Complete a validação com `npm run build` e os demais testes do frontend.
+## Rotas relacionadas
 
-Na validação em tela, abra um pedido entregue no caixa e altere esse pedido em outra sessão antes de confirmar o recebimento. Repita com cancelamento, edição dos itens, quitação e exclusão. Todos devem bloquear o comprovante. Depois receba um pedido sem alterações e confira que apenas esse recebimento aparece no turno, com saldo e troco corretos.
+- `GET /api/orders/tabs/open`: lista as comandas abertas do restaurante.
+- `POST /api/orders/tabs/{tabId}/payments`: registra o pagamento idempotente.
+- `POST /api/orders/tabs/{tabId}/reopen`: reabre uma comanda quando permitido.
+- `GET /api/orders/{id}`: consulta detalhes de um pedido para conferência.
+
+Consulte [Fluxo de pedidos e comandas](fluxo-comandas.md) para as transições de garçom e cozinha e [Perfis e autorização](../security/perfis-e-autorizacao.md) para as permissões.

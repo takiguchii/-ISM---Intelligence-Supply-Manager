@@ -37,6 +37,7 @@ services:
       NUGET_PACKAGES: /root/.nuget/packages
       NUGET_HTTP_CACHE_PATH: /root/.nuget/http-cache
       ConnectionStrings__DefaultConnection: Server=mysql;Port=3306;Database=${MYSQL_DATABASE};User=${MYSQL_USER};Password=${MYSQL_PASSWORD};
+      Jwt__SecretKey: ${JWT_SECRET_KEY:-local-only-change-before-deploy-1234567890}
       Database__Provider: MySql
       DataProtection__KeyPath: /var/lib/ism/keys
       Notifications__Smtp__Enabled: ${SMTP_ENABLED:-false}

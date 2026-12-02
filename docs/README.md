@@ -1,42 +1,37 @@
-# Documentação oficial do ISM
+# Documentação do ISM
 
-Esta pasta contém a documentação funcional, técnica e operacional do Intelligence Supply Manager. O índice abaixo é a fonte de navegação para desenvolvimento, operação e auditoria.
+Referência funcional, técnica e operacional do sistema implementado. O [README do repositório](../README.md) traz a apresentação do produto e o início rápido.
 
-## Produto e arquitetura
+## Produto e acesso
 
-- [Especificação ISM Assist V3](ISM_ASSIST_V3_ESPECIFICACAO_MESTRE.md)
-- [Arquitetura do backend](architecture/backend.md)
-- [Arquitetura de fundação](architecture/foundation.md)
-- [Arquitetura e catálogo dos agentes](agents/architecture.md)
-- [Fluxo de recepção, proveniência e consumo de dados](mapeamento-recepcao-dados-agentes.md)
+- [Perfis e autorização](security/perfis-e-autorizacao.md): cinco perfis, permissões, telas e regras de equipe.
+- [Agentes e assistente](agentes/README.md): responsabilidades, consultas e limites dos agentes.
 
-## Integrações e operação
+## Desenvolvimento e operação
 
-- [Documentação da API](api/README.md)
-- [Configuração e setup](development/setup.md)
-- [Fluxo Docker](development/docker-workflow.md)
+- [Instalação e configuração local](development/setup.md): Docker, `.env`, contas de demonstração e provedores externos.
+- [Workflow Docker](development/docker-workflow.md): serviços, volume de banco por branch, seed e utilitários.
+- [Comandas e pedidos](development/fluxo-comandas.md): ciclo operacional entre garçom, cozinha e caixa.
+- [Integração do garçom](development/integracao-garcom.md): telas, rascunhos e chamadas da API.
+- [Integração da cozinha](development/integracao-cozinha.md): fila de produção e mudanças de status.
+- [Operação do caixa](development/operacao-caixa.md): turnos e recebimentos locais.
+- [Configurações do restaurante](development/settings.md)
+- [Notificações](development/notifications.md)
 - [Ferramentas do backend](development/backend-tooling.md)
-- [Configurações](development/settings.md)
-- [Notificações externas](development/notifications.md)
 - [Sincronização Git](development/git-sync.md)
 
-## Segurança e governança
+## APIs, dados e integrações
 
-- [Perfis e autorização](security/perfis-e-autorizacao.md)
+- [API e Swagger](api/README.md)
+- [Integrações](integracoes/README.md): iFood, Telegram, planilhas e conectores informativos.
+- [Corpus de recibos para testes de importação](Imagens%20de%20notas/manifest.json)
+
+## Arquitetura e segurança
+
+- [Arquitetura do backend](architecture/backend.md)
+- [Arquitetura da fundação](architecture/foundation.md)
+- [Arquitetura dos agentes](agents/architecture.md)
 - [Dívidas de segurança da fundação](security/foundation-hardening-debt.md)
 - [ADR 0001 — Foundation](decisions/0001-phase-one-foundation.md)
 
-## Experiência visual e multimodalidade
-
-- [Cocou e experiência do Assistente](visuals/assistant.md)
-- [Corpus oficial de recibos para QA](Imagens%20de%20notas/manifest.json)
-
-## Apresentação do projeto
-
-- [Roteiro de Enzo e Alexandre — até 10 minutos](apresentacao/roteiro-dupla.md)
-- [Roteiro com os seis integrantes — até 10 minutos](apresentacao/roteiro-equipe.md)
-- [Preparação, monetização e respostas à banca](apresentacao/preparacao-e-negocio.md)
-
-## Convenções
-
-Os documentos descrevem o comportamento implementado ou uma decisão arquitetural aprovada. Checkpoints de execução, prompts de agentes, logs de uma tarefa e relatórios temporários não fazem parte desta documentação oficial.
+Os documentos descrevem comportamentos verificados no código ou decisões arquiteturais vigentes. Planos de implementação, prompts, checkpoints, logs de execução, roteiros de apresentação e resultados brutos de modelos não fazem parte da documentação operacional do produto.

@@ -1,41 +1,44 @@
-- `frontend`, `backend` e `mysql` rodam como serviços isolados na rede bridge `ism-network`.
-- O código-fonte é montado nos containers via bind mounts (`./backend` → `/workspace/backend`, `./frontend` → `/workspace/frontend`).
-- Backend utiliza `dotnet watch run` para recompilação automática e hot reload ao alterar arquivos `.cs`.
-- Frontend utiliza `nuxt dev` com servidor de desenvolvimento Node.js 22 e suporte a HMR (Hot Module Replacement).
-- O container backend aguarda conexões TCP no MySQL (`nc -z mysql 3306`) antes de iniciar.
-- O backend calcula um hash de `ISM.sln`, `.csproj` e `packages.lock.json`; um restart só executa restore quando esses manifestos mudam. O cache NuGet permanece no volume local.
-- O container frontend faz checagem de hash do `package-lock.json` (`node_modules/.lock_hash`) e usa `npm ci` apenas quando o lock muda.
+# Docker Compose
 
-## Banco isolado por branch
+O `docker-compose.yml` sobe MySQL 8.4, backend .NET 8 e frontend Nuxt 3 na rede interna `ism-network`.
 
-Antes do primeiro `docker compose up`, execute `scripts/sync-branch-db.sh`. O script atualiza somente `ISM_BRANCH_SLUG` no `.env`, preservando secrets, e seleciona o volume MySQL daquela branch. Com os hooks habilitados conforme o `CONTRIBUTING.md`, isso também ocorre após cada checkout. Nenhum container ou volume é removido automaticamente.
+## Serviços e persistência
 
-Para recuperar um banco com migrations incompatíveis de uma branch, volte ao contexto dela e execute explicitamente:
+- **mysql:** banco MySQL; o volume `mysql_data` preserva dados locais e recebe um nome baseado em `ISM_BRANCH_SLUG`.
+- **backend:** API ASP.NET Core, migrations na inicialização, leitura das variáveis do `.env` e bind mount do código para hot reload.
+- **frontend:** Nuxt 3 em modo de desenvolvimento, com `npm ci` quando o lockfile muda e bind mount para hot reload.
+- **db-migrate / db-reset:** utilitários sob o perfil Compose `tools`.
+
+O backend aguarda o healthcheck do banco. O frontend aguarda o healthcheck do backend. Os volumes de NuGet e `node_modules` aceleram os reinícios e não são removidos por `docker compose down`.
+
+## Seleção do banco por branch
+
+O hook `post-checkout` executa `scripts/sync-branch-db.sh`. Ele atualiza somente `ISM_BRANCH_SLUG` no `.env` local, preservando as demais variáveis, e escolhe um volume MySQL separado por branch. Para executar manualmente:
 
 ```bash
-docker compose --profile tools run --rm db-reset
+./scripts/sync-branch-db.sh
 ```
 
-Esse comando é destrutivo apenas para o banco da branch selecionada.
+Se o `.env` não existir, o script o cria a partir de `.env.example`. Nenhum container ou volume é removido automaticamente ao trocar de branch.
 
-## Seed de desenvolvimento
+## Migrations e reset
 
-Para criar dados locais, defina `SEED_DEMO_DATA=true` e uma `SEED_PASSWORD` no `.env`, depois suba o ambiente. O seed roda apenas em `Development` e é idempotente. Além de criar `admin@ism.com.br`, `gerente@ism.com.br`, `chef@ism.com.br` e `garcom@ism.com.br`, preenche dados demonstrativos para validar pratos e fichas técnicas, pedidos pagos e em andamento, lançamentos financeiros, movimentos recentes de estoque e histórico de preços de compras. Movimentos e preços são históricos simulados, não cotações atuais. No restaurante de demonstração conhecido, o seed completa custos e fichas técnicas ausentes sem tocar em outros restaurantes. As contas usam a senha definida localmente.
+Para aplicar migrations sem iniciar o backend da aplicação:
 
-## Perfis de Ferramentas do Banco (Docker Compose Profiles)
-
-O `docker-compose.yml` inclui perfis de utilitários de banco sob o perfil `tools`:
-
-### 1. Executar Migrations sem subir toda a aplicação
 ```bash
 docker compose --profile tools run --rm db-migrate
 ```
 
-### 2. Recriar Banco Local do Zero (Drop + Migrate)
+Para apagar e criar novamente o banco da branch selecionada:
+
 ```bash
 docker compose --profile tools run --rm db-reset
 ```
 
-## Configurações da aplicação
+O reset apaga os dados daquele volume MySQL. Confira `ISM_BRANCH_SLUG` antes de executá-lo.
 
-Veja [Configurações](settings.md) para edição do restaurante, aparência, notificações, segurança e assinaturas demonstrativas.
+## Seed local
+
+Para criar dados demonstrativos, defina `SEED_DEMO_DATA=true` e `SEED_PASSWORD` no `.env`. O seed só roda em `Development`, é idempotente e cria cinco perfis: Administrador, Gerente, Chef, Garçom e Caixa. Ele também inclui dados de demonstração de estoque, compras, cardápio, pedidos e financeiro. Dados de histórico e preço seed são ilustrativos, não cotações atuais.
+
+Consulte [Instalação e configuração](setup.md) para os valores de ambiente e [Perfis e autorização](../security/perfis-e-autorizacao.md) para as contas locais.

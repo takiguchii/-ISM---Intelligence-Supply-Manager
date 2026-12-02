@@ -7,6 +7,7 @@ Todas as ferramentas abaixo são registradas como `IAgentTool` e executadas pelo
 | `stock.getProduct` | stock | Saldo e risco de um produto |
 | `stock.getOverview` | stock | Visão geral e itens críticos do estoque (até 50) |
 | `stock.analyzeReplenishment` | stock | Consumo recente e sugestão sem compra |
+| `stock.analyzeMenuImpact` | stock | Impacto das vendas de pratos no consumo e risco de ruptura de insumos |
 | `pricing.getDishCost` | pricing | Preço, custo e margem do prato |
 | `pricing.getDishOverview` | pricing | Visão de pratos ativos (até 50) |
 | `pricing.simulateDishPrice` | pricing | Simulação de preço sem alteração |

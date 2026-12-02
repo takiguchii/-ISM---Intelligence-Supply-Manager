@@ -1,76 +1,44 @@
-# Arquitetura oficial dos agentes ISM
+# Arquitetura dos agentes
 
-## Objetivo e fonte de verdade
+Os agentes do ISM usam regras e dados do backend para gerar alertas, métricas e recomendações. O provedor de linguagem pode interpretar perguntas e redigir respostas; ele não é fonte de valores operacionais nem recebe acesso direto ao banco.
 
-Os agentes do ISM transformam dados do restaurante em métricas, alertas e propostas explicáveis. O banco, as regras determinísticas e os contratos de ferramenta são a fonte de verdade; um modelo de linguagem pode interpretar e redigir, mas não calcula valores críticos por conta própria, não executa SQL e não altera dados diretamente.
+## Agentes e responsabilidades
 
-```mermaid
-flowchart LR
-    D[Dados do tenant] --> R[Regra determinística]
-    R --> A[Alerta ou recomendação]
-    A --> P[Proposta com evidências]
-    P -->|aprovação conforme risco| X[Executor transacional]
-    X --> AU[Auditoria e atualização]
-    C[Chat] --> T[Catálogo de ferramentas autorizadas]
-    T --> D
-```
+| Agente | Responsabilidade | Execução |
+| --- | --- | --- |
+| Estoque (`stock`) | Consumo, saldo, estoque mínimo e risco de ruptura. | Análise periódica por restaurante e consultas de leitura. |
+| Precificação (`pricing`) | Custo de ficha técnica, CMV, margem e simulação de preço. | Recálculo periódico e consultas de leitura; simulações não gravam preços. |
+| Fornecedores (`suppliers`) | Histórico de preços, variações e comparação de fornecedores. | Análise periódica e consulta do histórico; não obtém cotação ao vivo. |
+| Financeiro (`finance`) | Receita, despesas, pedidos pagos e desempenho de pratos. | Consultas de leitura e estimativas identificadas como projeção. |
+| Assistente (`general`) | Conversa, roteamento de intenção e coordenação de consultas de especialistas. | Sob demanda, para usuários gerenciais autenticados. |
 
-## Agentes implementados
+O scheduler opera por restaurante. Uma falha de execução não deve interromper os demais tenants. Veja os limiares, janelas e cálculos em [Agentes](../agentes/README.md) e nos documentos de cada domínio.
 
-| Agente | Responsabilidade | Saída | Escrita automática |
-|---|---|---|---|
-| `stock` | Saldo, mínimo, consumo e risco de ruptura | Alerta e sugestão de reposição | Não movimenta estoque |
-| `pricing` | Custo, CMV, margem e preço sugerido | Métrica e proposta de preço | Somente após aprovação |
-| `suppliers` | Histórico e comparação de ofertas | Comparação e alerta de preço | Não envia cotação |
-| `assistant` | Contexto, propostas e conversas | Resposta, encaminhamento e auditoria | Nunca por texto livre |
+## Consultas e ferramentas
 
-O scheduler executa os agentes operacionais por restaurante. Cada execução deve ser independente: uma falha de provider ou de um restaurante não pode interromper os demais.
+As ferramentas são registradas no backend por `IAgentToolRegistry`. O contrato associa domínio, versão, operação, papéis, limites e schema de entrada. O runtime recebe identidade e restaurante do usuário autenticado; o cliente/modelo não seleciona um tenant.
 
-## Contratos de ferramenta
+O catálogo de leitura inclui consultas de estoque, reposição simulada, custos e visão de pratos, simulação de preço, comparação histórica de fornecedores, resumo e projeção financeira, desempenho de pratos, pedidos recentes e contexto de alertas. A lista e os schemas ativos estão em `GET /api/assistant/tools`.
 
-As ferramentas são registradas no backend por `IAgentToolRegistry`. Cada descriptor declara domínio, versão, operação, papéis permitidos, limite, risco e schema de entrada. O contexto de execução contém `UserId`, `RestaurantId`, papel e correlação; o restaurante não é aceito apenas como texto do prompt.
+As ferramentas conversacionais registradas não executam compras, pagamentos, baixa de estoque ou alteração de preços. Quando existir uma proposta suportada pelo produto, ela exige revisão e autorização explícitas. Automações atuais são dry-run: registram execução simulada, sem alterar dados ou chamar serviços externos.
 
-Ferramentas de leitura disponíveis:
+## Segurança e tenant
 
-| Ferramenta | Domínio | Uso |
-|---|---|---|
-| `stock.getProduct` | estoque | Consultar saldo, mínimo, custo e risco |
-| `stock.analyzeReplenishment` | estoque | Simular reposição sem comprar |
-| `pricing.getDishCost` | precificação | Consultar preço, custo e revisão |
-| `pricing.simulateDishPrice` | precificação | Simular margem e preço sem alterar cardápio |
-| `suppliers.compareOffers` | fornecedores | Comparar histórico equivalente sem enviar cotação |
-| `finance.getRevenueSummary` | financeiro | Consultar resumo do mês corrente |
-| `finance.getPeriodSummary` | financeiro | Consultar período e fluxo de caixa |
-| `assistant.getAlertContext` | assistente | Consultar fatos de um alerta do tenant |
+- Conversas e ferramentas exigem `Admin` ou `Manager` associado a um restaurante.
+- Uma thread especialista fica limitada ao seu domínio; o assistente geral pode coordenar consultas entre especialistas.
+- O registry valida allowlist, papel, formato do input, tempo de execução e recusa `restaurantId` enviado no input.
+- O tenant é obtido da identidade autenticada e das consultas com escopo do restaurante.
+- Segredos de provedores não são enviados ao frontend ou ao modelo.
+- Ausência de dados, indisponibilidade e falhas parciais são indicadas explicitamente; o sistema não deve inventar valores.
 
-Toda resposta estruturada contém decisão, dados, evidências, correlação e mensagem. Ausência de dados é retornada explicitamente; não há fallback silencioso que invente números.
+## Provedores
 
-## Chat e aprovação
+O provider é uma dependência opcional para interpretação e síntese. As regras de negócio e consultas determinísticas continuam disponíveis sem o modelo. Os provedores suportados e a configuração por restaurante estão em [Instalação e configuração](../development/setup.md).
 
-O chat geral roteia intenção para ferramentas de leitura. O chat contextual preserva alerta, entidade, snapshot, thread, usuário e restaurante. Uma ação mutável percorre:
+## Código-fonte
 
-1. cálculo determinístico;
-2. proposta com snapshot e evidências;
-3. aprovação conforme papel e risco;
-4. verificação de concorrência e idempotência;
-5. execução transacional;
-6. auditoria.
-
-Chef e garçom não acessam ações administrativas. Pagamentos, exclusões, comunicação externa e compromisso automático com fornecedor permanecem bloqueados para automação.
-
-## Isolamento e observabilidade
-
-Todas as consultas e escritas são tenant-scoped pelo backend e pelo filtro global do `IsmDbContext`. Execuções, propostas e mutações devem ser correlacionáveis por `runId`/correlation id, usuário, versão do agente, horário, evidências e resultado. Segredos nunca são enviados ao frontend nem ao modelo.
-
-## Provedores de IA
-
-O domínio depende de uma abstração de provider. Ollama é o provider local atual; outros providers compatíveis podem ser adicionados sem alterar as regras dos agentes. Multimodalidade é uma capacidade (`text`, `image`, `audio` ou `web`), não uma dependência do caminho determinístico. Timeout, indisponibilidade ou resposta malformada devem produzir fallback explícito e observável.
-
-## Referências de implementação
-
-- Contratos: `backend/src/ISM.Application/Agents/AgentContracts.cs`
-- Ferramentas: `backend/src/ISM.Application/Services/Agents/`
-- Scheduler: `backend/src/ISM.API/HostedServices/AgentsBackgroundScheduler.cs`
-- Assistente: `backend/src/ISM.Application/Services/Assistant/AssistantService.cs`
-- Provider local: `backend/src/ISM.Infrastructure/AI/OllamaTextProvider.cs`
-- API: `backend/src/ISM.API/Controllers/Assistant/AssistantController.cs`
+- Contratos e descritores: `backend/src/ISM.Application/Agents/`.
+- Ferramentas e registry: `backend/src/ISM.Application/Services/Agents/`.
+- Chat e orquestração: `backend/src/ISM.Application/Services/Assistant/`.
+- Scheduler: `backend/src/ISM.API/HostedServices/AgentsBackgroundScheduler.cs`.
+- Controller: `backend/src/ISM.API/Controllers/Assistant/AssistantController.cs`.

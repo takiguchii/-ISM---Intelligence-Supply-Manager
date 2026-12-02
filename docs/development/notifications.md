@@ -1,6 +1,6 @@
 # Notificações externas — SMTP e WhatsApp
 
-O envio externo está implementado, mas **desativado e sem credenciais por padrão**. Nenhuma conta de email nem número de WhatsApp foi conectado nesta alteração.
+O envio externo por e-mail e WhatsApp começa desativado e sem credenciais. Cada ambiente precisa configurar seus próprios serviços e destinatários antes de habilitar os canais.
 
 ## Configurar email SMTP
 
@@ -94,12 +94,9 @@ O administrador da plataforma também pode iniciar a sessão, consultar seu stat
 
 As preferências continuam em `GET/PUT /api/me/notification-preferences` e incluem `emailEnabled`, `emailAddress`, `whatsAppEnabled` e `whatsAppPhone`.
 
-## Notas para a descrição do PR
+## Antes de habilitar
 
-- Inclui MailKit, fila persistente de notificações, worker com tentativas e histórico, integração WAHA por QR Code e configuração Docker opcional.
-- Aplica a migration `AddExternalNotificationDelivery`, sem remover dados existentes.
-- **Configuração pendente intencionalmente:** criar a conta remetente, preencher SMTP no `.env`, definir chave/senha do WAHA e conectar o número pelo QR Code.
-- Não foram realizados envios a endereços/números reais. Testes cobrem uma conversa SMTP real contra servidor local, o contrato HTTP do WAHA, isolamento entre restaurantes, opt-in, cancelamento, tentativas e ausência de envio sem configuração.
+Configure e valide o provedor de envio, confira o remetente e destinatário e faça um teste controlado. A aceitação da mensagem pelo serviço externo não confirma leitura pelo destinatário.
 
 Referências: [MailKit SMTP](https://mimekit.net/docs/html/T_MailKit_Net_Smtp_SmtpClient.htm), [WAHA — envio](https://waha.devlike.pro/docs/how-to/send-messages/), [WAHA — sessões](https://waha.devlike.pro/docs/how-to/sessions/), [WAHA — configuração](https://waha.devlike.pro/docs/how-to/config/).
 
@@ -126,5 +123,3 @@ Rotas adicionais autenticadas:
 - `GET /api/me/notifications/scenarios`: exemplos e até 20 alertas ativos do próprio restaurante.
 - `POST /api/me/notifications/preview`: `{ "channel": "email", "scenario": "stock-low" }` devolve o conteúdo sem enfileirar envio.
 - `POST /api/me/notifications/test`: aceita os mesmos campos. Para um alerta real, use `"scenario": "existing-alert"` e `"alertId": 123`.
-
-Notas para o PR: migration `AddNotificationMessageTemplates`, HTML com alternativa textual, escape de conteúdo dinâmico, links configuráveis, prévia isolada em iframe sem scripts e cenários demonstrativos separados dos dados operacionais. A conexão do WhatsApp permanece desativada até vincular o número definitivo.

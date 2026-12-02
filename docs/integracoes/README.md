@@ -24,6 +24,6 @@ O backend confere o estado antes de permitir operações protegidas. Desativar u
 
 ## Rotas de estado
 
-Usuários gerente ou acima usam `GET /api/me/restaurant/integrations` e `PUT /api/me/restaurant/integrations/{integrationId}`. Superadministradores usam as rotas equivalentes `/api/restaurants/{restaurantId}/integrations`.
+Administradores e gerentes vinculados a um restaurante usam `GET /api/me/restaurant/integrations` e `PUT /api/me/restaurant/integrations/{integrationId}`. O Super Admin usa as rotas equivalentes `/api/restaurants/{restaurantId}/integrations`.
 
 IDs aceitos atualmente: `telegram`, `ifood` e `planilhas`. A API rejeita IDs de integrações que ainda não estão disponíveis.
