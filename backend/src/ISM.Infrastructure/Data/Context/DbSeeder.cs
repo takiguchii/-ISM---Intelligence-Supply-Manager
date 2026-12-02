@@ -22,6 +22,11 @@ public static class DbSeeder
         IsmDbContext context,
         string? initialPassword)
     {
+        if (!await context.Restaurants.AnyAsync() && await TrySeedFromSqlFileAsync(context))
+        {
+            return;
+        }
+
         // 0. Planos SaaS (Free / Pro / Enterprise)
         if (!await context.Plans.AnyAsync())
         {
@@ -617,6 +622,27 @@ public static class DbSeeder
             await context.SaveChangesAsync();
         }
 
+        // Garante que o Cost de cada prato seja calculado a partir dos ingredientes
+        var allIngredientsWithProducts = await context.DishIngredients
+            .Include(di => di.Product)
+            .Where(di => allDishes.Select(d => d.Id).Contains(di.DishId))
+            .ToListAsync();
+
+        foreach (var dish in allDishes)
+        {
+            var ings = allIngredientsWithProducts.Where(di => di.DishId == dish.Id).ToList();
+            if (ings.Count > 0)
+            {
+                var calcCost = decimal.Round(ings.Sum(i => i.Quantity * (i.Product != null ? i.Product.AverageCost : 0m)), 2);
+                if (calcCost > 0m)
+                {
+                    dish.Cost = calcCost;
+                    context.Entry(dish).State = EntityState.Modified;
+                }
+            }
+        }
+        await context.SaveChangesAsync();
+
         // 7. Pedidos e Vendas históricas realistas (> 6 meses de histórico operacional: 210 dias)
         var hasOlderOrders = await context.Orders.AnyAsync(o => o.RestaurantId == restaurant.Id && o.CreatedAtUtc <= DateTime.UtcNow.AddDays(-60));
         if (!hasOlderOrders)
@@ -1107,5 +1133,45 @@ public static class DbSeeder
         Buffer.BlockCopy(hash, 0, bytes, 1 + SaltSize, HashSize);
 
         return Convert.ToBase64String(bytes);
+    }
+
+    private static async Task<bool> TrySeedFromSqlFileAsync(IsmDbContext context)
+    {
+        if (!context.Database.IsRelational())
+        {
+            return false;
+        }
+
+        var seedPath = ResolveSeedSqlPath();
+        if (seedPath is null)
+        {
+            return false;
+        }
+
+        var sql = await File.ReadAllTextAsync(seedPath, Encoding.UTF8);
+        if (string.IsNullOrWhiteSpace(sql))
+        {
+            return false;
+        }
+
+        await context.Database.ExecuteSqlRawAsync(sql);
+        return true;
+    }
+
+    private static string? ResolveSeedSqlPath()
+    {
+        var candidates = new List<string>
+        {
+            Path.Combine(AppContext.BaseDirectory, "ism_seed.sql"),
+            Path.Combine(AppContext.BaseDirectory, "database", "seeds", "ism_seed.sql")
+        };
+
+        var dir = new DirectoryInfo(Directory.GetCurrentDirectory());
+        for (var i = 0; i < 6 && dir is not null; i++, dir = dir.Parent)
+        {
+            candidates.Add(Path.Combine(dir.FullName, "database", "seeds", "ism_seed.sql"));
+        }
+
+        return candidates.FirstOrDefault(File.Exists);
     }
 }
