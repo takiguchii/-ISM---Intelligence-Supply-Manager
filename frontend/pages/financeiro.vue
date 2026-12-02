@@ -14,6 +14,7 @@ const loading = ref(false);
 const saving = ref(false);
 const error = ref("");
 const success = ref("");
+const lastUpdatedAt = ref<Date | null>(null);
 const editingId = ref<number | null>(null);
 const showForm = ref(false);
 const pageNumber = ref(1);
@@ -33,9 +34,13 @@ const cards = computed(() => overview.value ? [
 ] : []);
 
 async function refresh() {
+  if (loading.value) return;
   loading.value = true;
   error.value = "";
-  try { overview.value = await financeService.get(pageNumber.value, pageSize); }
+  try {
+    overview.value = await financeService.get(pageNumber.value, pageSize);
+    lastUpdatedAt.value = new Date();
+  }
   catch (err: any) { error.value = err?.data?.detail || "Não foi possível carregar o financeiro."; }
   finally { loading.value = false; }
 }
@@ -67,14 +72,26 @@ async function remove(entry: FinanceEntry) {
   catch (err: any) { error.value = err?.data?.detail || "Não foi possível excluir a movimentação."; }
   finally { saving.value = false; }
 }
-onMounted(refresh);
+let refreshTimer: ReturnType<typeof setInterval> | undefined;
+function refreshWhenVisible() {
+  if (document.visibilityState === "visible") void refresh();
+}
+onMounted(() => {
+  void refresh();
+  refreshTimer = window.setInterval(refreshWhenVisible, 30_000);
+  document.addEventListener("visibilitychange", refreshWhenVisible);
+});
+onBeforeUnmount(() => {
+  if (refreshTimer) clearInterval(refreshTimer);
+  document.removeEventListener("visibilitychange", refreshWhenVisible);
+});
 </script>
 
 <template>
   <ConfirmationDialog :state="confirmation.state" @confirm="confirmation.accept" @cancel="confirmation.cancel" />
   <div class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6">
     <div class="flex flex-wrap items-center justify-between gap-4">
-      <div><h1 class="text-2xl font-bold dark:text-white">Financeiro</h1><p class="text-sm text-zinc-500">Receitas e despesas do mês atual; contas pendentes de todos os períodos.</p></div>
+      <div><h1 class="text-2xl font-bold dark:text-white">Financeiro</h1><p class="text-sm text-zinc-500">Receitas e despesas do mês atual; contas pendentes de todos os períodos.</p><p v-if="lastUpdatedAt" class="mt-1 text-xs text-zinc-400">Atualizado às {{ lastUpdatedAt.toLocaleTimeString("pt-BR") }} · atualização automática a cada 30 segundos</p></div>
       <div class="flex gap-2"><button class="px-4 py-2 rounded-xl border border-zinc-300 dark:border-zinc-700 text-sm" :disabled="loading" @click="refresh">Atualizar</button><button class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm" @click="openForm()">Nova movimentação</button></div>
     </div>
     <section v-if="canUseAssistant" data-agent-card="finance" class="flex flex-wrap items-center gap-4 rounded-2xl border border-amber-200 bg-amber-50/60 p-4 sm:p-5 dark:border-amber-500/25 dark:bg-amber-500/5">
