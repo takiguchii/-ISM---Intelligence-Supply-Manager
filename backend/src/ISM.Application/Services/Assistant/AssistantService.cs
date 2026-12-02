@@ -1,12 +1,16 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ISM.Application.DTOs.Assistant;
+using ISM.Application.DTOs.DataImport;
 using ISM.Application.Agents;
 using ISM.Application.Interfaces.Assistant;
+using ISM.Application.Interfaces.DataImport;
 using ISM.Application.Interfaces.Finance;
 using ISM.Application.Security;
+using ISM.Application.Services.DataImport;
 using ISM.Domain.Interfaces;
 using ISM.Domain.Modules.Assistant;
 using ISM.Domain.Modules.Assistant.Entities;
@@ -35,8 +39,17 @@ public sealed class AssistantService(
     ConstrainedOrchestrationService orchestrator,
     IAutomationService automations,
     IOrderRepository? orders = null,
-    IAutomationRepository? automationsRepository = null) : IAssistantService
+    IAutomationRepository? automationsRepository = null,
+    ReceiptPreviewService? receiptPreview = null,
+    IReceiptConfirmationService? receiptConfirmation = null) : IAssistantService
 {
+    private static readonly ConcurrentDictionary<(int RestaurantId, int ThreadId), PendingReceiptProposal> PendingReceipts = new();
+
+    private sealed record PendingReceiptProposal(
+        byte[] ImageBytes,
+        string FileName,
+        string ContentType,
+        ReceiptPreviewDto Preview);
     public async Task<AssistantStatusResponse> GetStatusAsync(CancellationToken cancellationToken = default)
     {
         var status = await llm.GetStatusAsync(cancellationToken);
@@ -229,6 +242,31 @@ public sealed class AssistantService(
         }, cancellationToken);
 
         var context = DeserializeContext(thread.ContextSnapshotJson);
+        if (!hasImage && await TryHandlePendingReceiptConfirmationAsync(restaurantId, thread.Id, promptMessage, cancellationToken) is { } receiptConfirmationResponse)
+        {
+            await conversations.AddMessageAsync(new AssistantMessage
+            {
+                RestaurantId = restaurantId, ThreadId = thread.Id, Role = "assistant", Content = receiptConfirmationResponse.Message,
+                Mode = receiptConfirmationResponse.Mode, Source = receiptConfirmationResponse.Source, CreatedAtUtc = DateTime.UtcNow
+            }, cancellationToken);
+            thread.LastMessageAtUtc = DateTime.UtcNow;
+            thread.UpdatedAtUtc = thread.LastMessageAtUtc;
+            await conversations.SaveThreadAsync(thread, cancellationToken);
+            return await BuildConversationAsync(thread, context, cancellationToken);
+        }
+        if (hasImage && receiptPreview is not null && IsReceiptIntent(promptMessage) &&
+            await TryHandleReceiptImageAsync(restaurantId, thread.Id, imageBytes!, imageFileName ?? "nota.png", imageContentType!, cancellationToken) is { } receiptPreviewResponse)
+        {
+            await conversations.AddMessageAsync(new AssistantMessage
+            {
+                RestaurantId = restaurantId, ThreadId = thread.Id, Role = "assistant", Content = receiptPreviewResponse.Message,
+                Mode = receiptPreviewResponse.Mode, Source = receiptPreviewResponse.Source, CreatedAtUtc = DateTime.UtcNow
+            }, cancellationToken);
+            thread.LastMessageAtUtc = DateTime.UtcNow;
+            thread.UpdatedAtUtc = thread.LastMessageAtUtc;
+            await conversations.SaveThreadAsync(thread, cancellationToken);
+            return await BuildConversationAsync(thread, context, cancellationToken);
+        }
         if (!hasImage && await TryHandleAlertReminderRequestAsync(promptMessage, cancellationToken) is { } reminder)
         {
             await conversations.AddMessageAsync(new AssistantMessage
@@ -326,14 +364,18 @@ public sealed class AssistantService(
                 ? await conversations.GetMessagesAsync(thread.Id, restaurantId, currentUser.UserId, 8, cancellationToken)
                 : (await conversations.GetMessagesAsync(thread.Id, restaurantId, currentUser.UserId, 8, cancellationToken)).Where(item => item.Role == "user").ToArray();
             var historyText = string.Join('\n', history.TakeLast(8).Select(item => $"{item.Role}: {item.Content}"));
-            const string systemPrompt = "Você é o ISM Assist, assistente inteligente de gestão para restaurantes. Responda sempre em português simples, profissional e amigável para o gestor do restaurante. NUNCA diga que é um modelo de linguagem ou que não tem acesso a ferramentas ou dados. Se não houver dados registrados para uma data ou período (como vendas de ontem), avalie a operação e explique de forma humana que o restaurante provavelmente não teve expediente ou esteve fechado nessa data. Não invente números e não use jargões técnicos de desenvolvedor.";
+            var systemPrompt = hasImage
+                ? "Você é o ISM Assist, assistente inteligente de gestão para restaurantes. O usuário enviou uma imagem junto com a mensagem. Analise cuidadosamente o conteúdo visual da imagem (como telas do sistema, indicadores, pratos, insumos ou documentos) e compare diretamente com os dados factuais autorizados do restaurante (estoque, cardápio, financeiro, pedidos e alertas). Aponte confirmações, eventuais divergências entre a imagem e os dados atuais, e forneça recomendações práticas e objetivas para o gerente ou lojista. Responda sempre em português simples, profissional e amigável. Nunca invente números nem diga que é um modelo de linguagem."
+                : "Você é o ISM Assist, assistente inteligente de gestão para restaurantes. Responda sempre em português simples, profissional e amigável para o gestor do restaurante. NUNCA diga que é um modelo de linguagem ou que não tem acesso a ferramentas ou dados. Se não houver dados registrados para uma data ou período (como vendas de ontem), avalie a operação e explique de forma humana que o restaurante provavelmente não teve expediente ou esteve fechado nessa data. Não invente números e não use jargões técnicos de desenvolvedor.";
             var userPrompt = $"Contexto factual autorizado:\n{factualContext}\n\nHistórico recente:\n{historyText}\n\nPergunta atual: {promptMessage}";
             var result = hasImage
                 ? await llm.CompleteWithImageAsync(systemPrompt, userPrompt, imageBytes!, imageContentType!, cancellationToken)
                 : await llm.CompleteAsync(systemPrompt, userPrompt, cancellationToken);
             response = result.Success
                 ? new("llm", Limit(result.Text!.Trim(), 5000)!, "ISM Assist · IA", null)
-                : new("deterministic_fallback", "Infelizmente não encontrei movimentações registradas para esse período no sistema. Caso tenha sido um dia sem expediente (como folga ou restaurante fechado), as informações de vendas e despesas permanecerão zeradas.", "Dados do ISM", "Nenhuma ação foi executada.");
+                : hasImage
+                    ? new("image_fallback", "Não foi possível analisar a imagem enviada no momento. Verifique se o provedor de IA configurado oferece suporte a visão computacional ou tente novamente em instantes.", "ISM Assist · Visão", "Nenhuma ação foi executada.")
+                    : new("deterministic_fallback", "Infelizmente não encontrei movimentações registradas para esse período no sistema. Caso tenha sido um dia sem expediente (como folga ou restaurante fechado), as informações de vendas e despesas permanecerão zeradas.", "Dados do ISM", "Nenhuma ação foi executada.");
         }
 
         await conversations.AddMessageAsync(new AssistantMessage
@@ -1391,6 +1433,142 @@ public sealed class AssistantService(
         "TargetMarginPercent" => "margemAlvoPercentual", _ => string.IsNullOrEmpty(name) ? name : char.ToLowerInvariant(name[0]) + name[1..]
     };
     private static string Format(decimal value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+    private static bool IsReceiptIntent(string promptMessage)
+    {
+        var normalized = promptMessage.Trim().ToLowerInvariant();
+        return normalized.Contains("nota") || normalized.Contains("nf") || normalized.Contains("cupom") ||
+               normalized.Contains("recibo") || normalized.Contains("estoque") || normalized.Contains("entrada") ||
+               normalized.Contains("fatura") || normalized.Contains("lançar") || normalized.Contains("lancar");
+    }
+
+    private async Task<AssistantChatResponse?> TryHandleReceiptImageAsync(
+        int restaurantId,
+        int threadId,
+        byte[] imageBytes,
+        string fileName,
+        string contentType,
+        CancellationToken cancellationToken)
+    {
+        if (receiptPreview is null) return null;
+        try
+        {
+            var preview = await receiptPreview.AnalyzeAsync(imageBytes, fileName, contentType, cancellationToken);
+            var sb = new StringBuilder();
+            sb.AppendLine("Analisei a nota fiscal/recibo enviado:");
+            if (!string.IsNullOrWhiteSpace(preview.Supplier))
+                sb.AppendLine($"• **Fornecedor:** {preview.Supplier}");
+            if (!string.IsNullOrWhiteSpace(preview.DocumentNumber))
+                sb.AppendLine($"• **Documento:** {preview.DocumentNumber}");
+            if (preview.IssueDate.HasValue)
+                sb.AppendLine($"• **Data:** {preview.IssueDate.Value:dd/MM/yyyy}");
+            if (preview.Total.HasValue)
+                sb.AppendLine($"• **Total:** R$ {preview.Total.Value:N2}");
+
+            if (preview.Items.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine($"**Itens identificados ({preview.Items.Count}):**");
+                foreach (var item in preview.Items.Take(10))
+                {
+                    var qty = item.Quantity?.ToString("0.###", CultureInfo.InvariantCulture) ?? "?";
+                    var unit = item.Unit ?? "un";
+                    var total = item.LineTotal.HasValue ? $" — R$ {item.LineTotal.Value:N2}" : string.Empty;
+                    sb.AppendLine($"- {item.Description}: {qty} {unit}{total}");
+                }
+                if (preview.Items.Count > 10)
+                    sb.AppendLine($"- ... e mais {preview.Items.Count - 10} item(ns).");
+            }
+
+            if (preview.ValidationIssues.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("**Observações encontradas:**");
+                foreach (var issue in preview.ValidationIssues.Take(5))
+                    sb.AppendLine($"- {issue}");
+            }
+
+            if (preview.Decision == "BLOCK_NO_STOCK_ENTRY" || preview.Items.Count == 0)
+            {
+                PendingReceipts.TryRemove((restaurantId, threadId), out _);
+                sb.AppendLine();
+                sb.Append("Esta imagem não está elegível para entrada automática no estoque (ex.: devolução, documento sem itens ou ilegível).");
+                return new("receipt_blocked", Limit(sb.ToString(), 5000)!, "ISM Assist · Notas", null);
+            }
+
+            PendingReceipts[(restaurantId, threadId)] = new PendingReceiptProposal(imageBytes, fileName, contentType, preview);
+            sb.AppendLine();
+            sb.Append("Deseja dar entrada no estoque com esta nota? Responda **Sim** para confirmar ou **Não** para cancelar.");
+            return new("receipt_pending_confirmation", Limit(sb.ToString(), 5000)!, "ISM Assist · Notas", null);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException)
+        {
+            return new("receipt_error", $"Não foi possível extrair os dados da nota enviada: {ex.Message}", "ISM Assist · Notas", null);
+        }
+    }
+
+    private async Task<AssistantChatResponse?> TryHandlePendingReceiptConfirmationAsync(
+        int restaurantId,
+        int threadId,
+        string promptMessage,
+        CancellationToken cancellationToken)
+    {
+        if (!PendingReceipts.TryGetValue((restaurantId, threadId), out var pending))
+            return null;
+
+        var normalized = promptMessage.Trim().ToLowerInvariant();
+        var isNo = normalized is "não" or "nao" or "n" or "cancelar" or "cancela" ||
+                   normalized.StartsWith("não ") || normalized.StartsWith("nao ");
+        if (isNo)
+        {
+            PendingReceipts.TryRemove((restaurantId, threadId), out _);
+            return new("receipt_cancelled", "Certo, entrada no estoque cancelada. Nenhuma alteração foi feita no inventário.", "ISM Assist · Notas", null);
+        }
+
+        var isYes = normalized is "sim" or "s" or "ok" or "confirmo" or "confirmar" or "pode dar entrada" or "dar entrada" or "pode lançar" or "pode lancar" ||
+                    normalized.StartsWith("sim,") || normalized.StartsWith("sim ");
+        if (!isYes)
+            return null;
+
+        PendingReceipts.TryRemove((restaurantId, threadId), out _);
+        if (receiptConfirmation is null)
+            return new("receipt_error", "O serviço de confirmação de notas não está disponível no momento.", "ISM Assist · Notas", null);
+
+        var (existingProducts, _) = await products.GetPagedAsync(restaurantId, 1, 200, cancellationToken: cancellationToken);
+        var mappings = new List<ReceiptProductMappingDto>();
+        for (var i = 0; i < pending.Preview.Items.Count; i++)
+        {
+            var item = pending.Preview.Items[i];
+            if (item.Quantity is null or <= 0) continue;
+            var match = existingProducts.FirstOrDefault(p =>
+                p.Name.Equals(item.Description, StringComparison.OrdinalIgnoreCase) ||
+                p.Name.Contains(item.Description, StringComparison.OrdinalIgnoreCase) ||
+                item.Description.Contains(p.Name, StringComparison.OrdinalIgnoreCase));
+
+            mappings.Add(new ReceiptProductMappingDto
+            {
+                LineIndex = i,
+                ProductId = match?.Id ?? 0,
+                QuantityInStockUnit = item.Quantity.Value,
+                NewProductName = match is null ? item.Description : null,
+                NewProductUnit = match is null ? (item.Unit ?? "un") : null
+            });
+        }
+
+        var request = new ReceiptConfirmationRequestDto
+        {
+            Confirm = true,
+            IdempotencyKey = $"chat-{threadId}-{pending.Preview.Sha256[..Math.Min(16, pending.Preview.Sha256.Length)]}",
+            ExpectedSha256 = pending.Preview.Sha256,
+            ProductMappings = mappings
+        };
+
+        var result = await receiptConfirmation.ConfirmAsync(pending.ImageBytes, pending.FileName, pending.ContentType, request, cancellationToken);
+        var msg = result.AlreadyConfirmed
+            ? $"Esta nota já havia sido lançada anteriormente no estoque (Importação `{result.ImportId}`)."
+            : $"Entrada no estoque concluída com sucesso! **{result.ProductsUpdated}** produto(s) atualizado(s) (Importação `{result.ImportId}`).";
+        return new("receipt_confirmed", msg, "ISM Assist · Notas", null);
+    }
+
     private static string? Limit(string? value, int max) => string.IsNullOrWhiteSpace(value) ? null : value.Length <= max ? value : value[..max];
     private static AssistantActionResponse Map(AssistantProposal p) => new(p.Id, p.AlertId, p.Specialist, p.ActionType, p.EntityType, p.EntityId, p.EntityName, p.Status, p.OriginalValue, p.ProposedValue, p.SnapshotCost, p.SnapshotTargetMarginPercent, p.EvidenceJson, p.GeneratedAtUtc, p.DecidedByUserId, p.DecidedAtUtc, p.ExpiresAtUtc, p.Version);
 }
