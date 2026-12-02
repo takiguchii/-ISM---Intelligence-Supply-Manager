@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import AppLoader from "~/components/base/AppLoader.vue";
 import { useAuthStore } from "~/stores/auth";
 import { employeeService, type EmployeeResponse } from "~/services/modules/employees/employeeService";
 
@@ -10,14 +9,14 @@ const PAGE_SIZE = 10;
 const ROLE_LABELS: Record<string, string> = {
   Admin: "Administrador",
   Manager: "Gerente",
-  Chef: "Chef",
-  Waiter: "Garçom"
+  Chef: "Chef / Cozinha",
+  Waiter: "Garçom",
+  Cashier: "Caixa"
 };
 
 const authStore = useAuthStore();
 const router = useRouter();
 
-const isPageLoading = ref(true);
 const isSidebarOpen = ref(false);
 
 const employees = ref<EmployeeResponse[]>([]);
@@ -60,8 +59,8 @@ const canManage = computed(() => {
 
 const manageableRoles = computed(() =>
   authStore.currentUser?.role === "Admin"
-    ? ["Manager", "Chef", "Waiter"]
-    : ["Chef", "Waiter"]
+    ? ["Manager", "Chef", "Waiter", "Cashier"]
+    : ["Chef", "Waiter", "Cashier"]
 );
 
 const canManageEmployee = (employee: EmployeeResponse) =>
@@ -343,13 +342,11 @@ onMounted(async () => {
   }
 
   await loadEmployees();
-  isPageLoading.value = false;
 });
 </script>
 
 <template>
   <div class="light-page max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6">
-    <AppLoader :visible="isPageLoading" />
 
     <!-- Feedback -->
     <div
@@ -631,6 +628,9 @@ onMounted(async () => {
             </div>
           </div>
 
+          <p v-if="form.role === 'Chef'" class="rounded-xl border border-indigo-800 bg-indigo-950/40 p-3 text-sm text-indigo-200">
+            Este acesso abre o painel da cozinha: receber pedidos do garçom, iniciar preparo, despachar para o salão e consultar o cardápio do mesmo restaurante. O chef entra com o e-mail e a senha cadastrados aqui.
+          </p>
           <p v-if="formError" class="px-3 py-2 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
             {{ formError }}
           </p>

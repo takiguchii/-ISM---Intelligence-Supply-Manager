@@ -1,7 +1,14 @@
 <script setup lang="ts">
+import { useConfirmation } from "~/composables/useConfirmation";
 import { ref, computed, watch, onMounted } from 'vue'
 import { productService } from '~/services/modules/stock/productService'
-import AppLoader from '~/components/base/AppLoader.vue'
+import AgentMascot2D from '~/components/assistant/AgentMascot2D.vue'
+import AssistantReceiptCapture from '~/components/assistant/AssistantReceiptCapture.vue'
+import { useAssistantUi } from '~/composables/useAssistantUi'
+import { useSystemAlertCenter } from '~/composables/useSystemAlertCenter'
+import { alertTypeName } from '~/types/agentExperience'
+
+const confirmation = useConfirmation();
 
 // ==================== CONFIGURAÇÃO ====================
 const PAGE_SIZE = 8
@@ -17,6 +24,7 @@ const totalItens = ref(0)
 const paginadoNoServidor = ref(true)
 
 const isModalOpen = ref(false)
+const receiptReviewOpen = ref(false)
 const isEditing = ref(false)
 const isLoading = ref(true)
 const isSaving = ref(false)
@@ -27,16 +35,20 @@ const formData = ref<{
   unidade: string
   quantidade: number
   minimo: number
-}>({ id: null, nome: '', unidade: 'kg', quantidade: 0, minimo: 0 })
+  maximo: number
+}>({ id: null, nome: '', unidade: 'kg', quantidade: 0, minimo: 0, maximo: 0 })
 
 const itensEstoque = ref<any[]>([])
 const itensCriticos = ref<any[]>([])
+const assistantUi = useAssistantUi()
+const alertCenter = useSystemAlertCenter()
 
 // Helpers de propriedades
 const getItemName = (item: any) => item?.name || item?.nome || ''
 const getItemUnit = (item: any) => item?.unit || item?.unidade || ''
 const getItemQty = (item: any) => item?.currentQuantity ?? item?.quantidade ?? 0
 const getItemMin = (item: any) => item?.minimumQuantity ?? item?.minimo ?? 0
+const getItemMax = (item: any) => item?.maximumQuantity ?? item?.maximo ?? 0
 
 // ==================== HISTÓRICO DE BUSCA ====================
 const carregarHistorico = () => {
@@ -130,6 +142,7 @@ const nomesItensCriticos = computed(() => {
 })
 
 const verificarStatus = (item: any) => (getItemQty(item) <= getItemMin(item) ? 'Crítico' : 'Saudável')
+const bannerMood = computed(() => itensCriticos.value.some(item => getItemQty(item) <= 0) ? 'sad' : 'worried')
 
 // ==================== API ====================
 const fetchEstoque = async () => {
@@ -183,7 +196,11 @@ const salvarItem = async () => {
       name: formData.value.nome,
       unit: formData.value.unidade,
       currentQuantity: formData.value.quantidade,
-      minimumQuantity: formData.value.minimo
+      minimumQuantity: formData.value.minimo,
+      maximumQuantity: formData.value.maximo,
+      reorderPoint: formData.value.minimo,
+      averageCost: 0,
+      movingAverageConsumption: 0
     }
 
     if (isEditing.value && formData.value.id) {
@@ -204,7 +221,7 @@ const salvarItem = async () => {
 }
 
 const deletarItem = async (id: number) => {
-  if (!confirm('Deseja mesmo remover este item?')) return
+  if (!(await confirmation.ask({ title: 'Excluir item do estoque', message: 'O item será removido do estoque. Confira a seleção antes de continuar.', confirmLabel: 'Excluir item', tone: 'danger' }))) return
   errorMessage.value = ''
   try {
     await productService.delete(id)
@@ -224,24 +241,42 @@ const abrirModal = (item: any = null) => {
       nome: getItemName(item),
       unidade: getItemUnit(item),
       quantidade: getItemQty(item),
-      minimo: getItemMin(item)
+      minimo: getItemMin(item),
+      maximo: getItemMax(item)
     }
     isEditing.value = true
   } else {
-    formData.value = { id: null, nome: '', unidade: 'kg', quantidade: 0, minimo: 0 }
+    formData.value = { id: null, nome: '', unidade: 'kg', quantidade: 0, minimo: 0, maximo: 0 }
     isEditing.value = false
   }
   isModalOpen.value = true
+  receiptReviewOpen.value = false
 }
 
 const fecharModal = () => {
   isModalOpen.value = false
+  receiptReviewOpen.value = false
   errorMessage.value = ''
 }
 
-const gerarPedido = () => {
-  alert('Conectando ao agente para gerar pedido de: ' + nomesItensCriticos.value)
+const onReceiptConfirmed = async () => {
+  await fetchEstoque()
+  await fetchCriticos()
 }
+
+const abrirAssistente = async () => {
+  await alertCenter.ensureLoaded()
+  const alert = alertCenter.alerts.value.find(item => alertTypeName(item.alertType).includes('Stock') && !item.isDismissed)
+  if (alert) assistantUi.openChat(alert, 'Explique este alerta de estoque.')
+  else if (itensCriticos.value[0]?.id) consultarSaldo(itensCriticos.value[0].id)
+}
+const consultarSaldo = (productId: number) =>
+  assistantUi.openSpecialistChat("stock", {
+    sourceView: "estoque",
+    subjectEntityType: "Product",
+    subjectEntityId: productId,
+    subject: `Estoque — produto ${productId}`
+  }, `Qual é o saldo de estoque do produto ${productId}?`)
 
 onMounted(() => {
   carregarHistorico()
@@ -250,8 +285,8 @@ onMounted(() => {
 </script>
 
 <template>
+  <ConfirmationDialog :state="confirmation.state" @confirm="confirmation.accept" @cancel="confirmation.cancel" />
   <div class="light-page max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6">
-    <AppLoader :visible="isLoading" />
 
     <!-- ==================== HEADER ==================== -->
     <section class="p-6 sm:p-8 rounded-2xl bg-gradient-to-r from-zinc-900 via-zinc-900/90 to-zinc-950 border border-zinc-800 shadow-xl flex flex-col md:flex-row md:items-start justify-between gap-6">
@@ -310,24 +345,22 @@ onMounted(() => {
     </div>
 
     <!-- ==================== ALERTA DE CRÍTICOS ==================== -->
-    <div v-if="!isLoading && itensCriticos.length > 0" class="border border-red-500/30 bg-red-500/10 rounded-2xl p-6 shadow-xl transition-all relative overflow-hidden">
+    <div v-if="!isLoading && itensCriticos.length > 0" data-agent-card="stock" class="border border-red-500/30 bg-red-500/10 rounded-2xl p-6 shadow-xl transition-all relative overflow-hidden">
       <div class="flex items-start justify-between flex-col sm:flex-row gap-4">
         <div class="flex items-start gap-4">
-          <div class="p-3 bg-red-500/20 rounded-xl text-red-400 text-xl border border-red-500/30 shrink-0">
-            🚨
-          </div>
+          <AgentMascot2D agent="stock" :mood="bannerMood" size="lg" :attention-level="bannerMood === 'sad' ? 'critical' : 'warning'" />
           <div>
             <div class="flex items-center gap-2 mb-1">
-              <span class="text-red-400 text-[11px] font-bold tracking-widest uppercase">✦ Agente de Estoque (IA)</span>
+              <span class="text-red-400 text-[11px] font-bold tracking-widest uppercase">✦ Risco de estoque detectado</span>
             </div>
             <h3 class="text-lg font-bold text-white mb-2">{{ itensCriticos.length }} itens em estado crítico</h3>
             <p class="text-zinc-300 text-sm max-w-2xl leading-relaxed">
-              Os seguintes itens atingiram ou estão abaixo do nível mínimo tolerável: <span class="text-white font-semibold">{{ nomesItensCriticos }}</span>. Deseja disparar a ordem de compra?
+              Os seguintes itens atingiram ou estão abaixo do nível mínimo tolerável: <span class="text-white font-semibold">{{ nomesItensCriticos }}</span>. O Assistente pode explicar o risco e abrir o contexto real, mas não cria pedidos automaticamente.
             </p>
           </div>
         </div>
-        <button @click="gerarPedido" class="w-full sm:w-auto whitespace-nowrap bg-red-600 text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-red-500 active:scale-95 transition-all shadow-lg shadow-red-600/20">
-          Gerar Pedido Consolidado
+        <button v-if="assistantUi.canUse.value" @click="abrirAssistente" class="w-full sm:w-auto whitespace-nowrap bg-indigo-600 text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-indigo-500 active:scale-95 transition-all shadow-lg shadow-indigo-600/20">
+          Consultar risco de estoque
         </button>
       </div>
     </div>
@@ -402,6 +435,7 @@ onMounted(() => {
               </td>
               <td class="px-6 py-4 text-right">
                 <div class="flex items-center justify-end gap-2">
+                  <button v-if="assistantUi.canUse.value" type="button" class="rounded-lg px-2 py-2 text-xs font-semibold text-indigo-300 hover:bg-indigo-400/10 focus-visible:ring-2 focus-visible:ring-indigo-500" @click="consultarSaldo(item.id)">Consultar saldo</button>
                   <button
                     @click="abrirModal(item)"
                     class="p-2 rounded-lg bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 hover:text-white border border-zinc-700/40 transition-colors"
@@ -459,13 +493,29 @@ onMounted(() => {
     </section>
 
     <!-- ==================== MODAL ==================== -->
-    <div v-if="isModalOpen" class="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-      <div class="bg-zinc-900 border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl relative space-y-4">
-        <h3 class="text-lg font-bold text-white border-b border-zinc-800 pb-4">
-          {{ isEditing ? 'Editar Insumo' : 'Novo Insumo' }}
-        </h3>
+    <div v-if="isModalOpen" class="stock-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/70 p-3 backdrop-blur-sm sm:p-5" @click.self="fecharModal">
+      <div class="stock-modal-panel flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-2xl border border-zinc-700/80 bg-zinc-900 shadow-2xl shadow-black/40" :class="receiptReviewOpen ? 'max-w-4xl' : 'max-w-5xl'">
+        <header class="flex shrink-0 items-center justify-between border-b border-zinc-800 px-5 py-4 sm:px-6">
+          <div><p class="text-[10px] font-semibold uppercase tracking-[.18em] text-indigo-300">{{ isEditing ? 'Estoque' : receiptReviewOpen ? 'Etapa 2 de 2' : 'Etapa 1 de 2' }}</p><h3 class="mt-1 text-lg font-bold text-white">{{ isEditing ? 'Editar insumo' : receiptReviewOpen ? 'Revisar entrada' : 'Adicionar entrada ao estoque' }}</h3></div>
+        <button
+          type="button"
+          aria-label="Fechar modal"
+          class="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-xl text-zinc-500 transition hover:bg-zinc-800 hover:text-white focus:outline-none focus:ring-2 focus:ring-indigo-400"
+          @click="fecharModal"
+        >
+          <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path stroke-linecap="round" d="m6 6 12 12M18 6 6 18" />
+          </svg>
+        </button>
+        </header>
 
-        <form @submit.prevent="salvarItem" class="space-y-4">
+        <div class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+        <div class="grid gap-4 lg:gap-5" :class="receiptReviewOpen ? 'grid-cols-1' : 'lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.95fr)]'">
+        <form v-show="!receiptReviewOpen" @submit.prevent="salvarItem" class="space-y-4 rounded-2xl border border-zinc-800 bg-zinc-950/40 p-4 sm:p-5">
+          <div v-if="!isEditing" class="rounded-xl border border-indigo-500/20 bg-indigo-500/10 p-3">
+            <p class="text-sm font-semibold text-indigo-100">Cadastro manual</p>
+            <p class="mt-1 text-xs leading-5 text-zinc-400">Preencha um insumo individualmente ou use a leitura de nota ao lado para conferir vários itens.</p>
+          </div>
           <!-- NOME -->
           <div>
             <label class="block text-[11px] font-bold text-zinc-400 mb-2 uppercase tracking-wider">Nome do Insumo</label>
@@ -507,8 +557,8 @@ onMounted(() => {
             </div>
           </div>
 
-          <!-- ESTOQUE MÍNIMO -->
-          <div class="grid grid-cols-2 gap-4">
+          <!-- LIMITES DE ESTOQUE -->
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label class="block text-[11px] font-bold text-zinc-400 mb-2 uppercase tracking-wider">Estoque Mínimo</label>
               <input
@@ -521,17 +571,8 @@ onMounted(() => {
               />
             </div>
             <div>
-              <label class="block text-[11px] font-bold text-zinc-400 mb-2 uppercase tracking-wider">Unidade</label>
-              <div
-                aria-readonly="true"
-                class="w-full bg-zinc-950/50 text-zinc-500 border border-zinc-800/60 rounded-xl px-4 py-2.5 flex items-center justify-between select-none cursor-not-allowed text-sm"
-              >
-                <span>{{ formData.unidade || '—' }}</span>
-                <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 text-zinc-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <rect x="3" y="11" width="18" height="11" rx="2" />
-                  <path d="M7 11V7a5 5 0 0110 0v4" />
-                </svg>
-              </div>
+              <label class="block text-[11px] font-bold text-zinc-400 mb-2 uppercase tracking-wider">Estoque Máximo</label>
+              <input v-model.number="formData.maximo" type="number" step="0.01" min="0" class="no-spinner w-full bg-zinc-950 text-zinc-100 border border-zinc-800 rounded-xl px-4 py-2.5 focus:border-zinc-600 focus:ring-1 focus:ring-zinc-600 outline-none transition-all text-sm" />
             </div>
           </div>
 
@@ -552,6 +593,14 @@ onMounted(() => {
             </button>
           </div>
         </form>
+        <div v-if="!isEditing" class="min-w-0">
+          <AssistantReceiptCapture stock-mode @reviewing="receiptReviewOpen = $event" @confirmed="onReceiptConfirmed" />
+        </div>
+        <div v-else class="hidden lg:block rounded-2xl border border-dashed border-zinc-800 p-5 text-sm text-zinc-500">
+          A leitura de nota fica disponível ao cadastrar uma nova entrada. Para alterar este registro, edite os campos ao lado.
+        </div>
+        </div>
+        </div>
       </div>
     </div>
   </div>
@@ -568,4 +617,10 @@ onMounted(() => {
   -moz-appearance: textfield;
   appearance: textfield;
 }
+
+.stock-modal-backdrop { animation: stock-backdrop-in 180ms ease-out both; }
+.stock-modal-panel { animation: stock-panel-in 220ms cubic-bezier(.22,1,.36,1) both; }
+@keyframes stock-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes stock-panel-in { from { opacity: 0; transform: translateY(10px) scale(.99); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .stock-modal-backdrop, .stock-modal-panel { animation: none; } }
 </style>

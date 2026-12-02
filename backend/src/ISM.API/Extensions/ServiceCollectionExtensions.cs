@@ -1,10 +1,18 @@
 using System.Text;
+using Microsoft.AspNetCore.DataProtection;
 using System.Security.Claims;
 using ISM.API.HostedServices;
 using ISM.API.Security;
 using ISM.Application.Interfaces;
 using ISM.Application.Interfaces.DataImport;
 using ISM.Application.Interfaces.Menu;
+using ISM.Application.Interfaces.Orders;
+using ISM.Application.Interfaces.Dashboard;
+using ISM.Application.Interfaces.Finance;
+using ISM.Application.Interfaces.Integrations.IFood;
+using ISM.Application.Services.Finance;
+using ISM.Application.Services.Dashboard;
+using ISM.Application.Services.Orders;
 using ISM.Application.Interfaces.Restaurant;
 using ISM.Application.Interfaces.Stock;
 using ISM.Application.Interfaces.Suppliers;
@@ -22,9 +30,16 @@ using ISM.Application.Services.Users;
 using ISM.Application.Services.Tenants;
 using ISM.Application.Services.DataImport;
 using ISM.Application.Services.DataImport.Readers;
+using ISM.Application.Services.Integrations.IFood;
 using ISM.Infrastructure.Data.Options;
 using ISM.Infrastructure.DependencyInjection;
 using ISM.Infrastructure.Services;
+using ISM.Infrastructure.Services.DataImport;
+using ISM.Infrastructure.AI;
+using ISM.Application.Interfaces.Assistant;
+using ISM.Application.Agents;
+using ISM.Application.Services.Assistant;
+using ISM.Application.Services.Agents;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Hosting;
@@ -37,8 +52,43 @@ public static class ServiceCollectionExtensions
 {
     public static IServiceCollection AddApiServices(this IServiceCollection services, IConfiguration configuration)
     {
+        var dataProtection = services.AddDataProtection().SetApplicationName("ISM");
+        if (configuration["DataProtection:KeyPath"] is { Length: > 0 } keyPath)
+            dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keyPath));
+        services.AddScoped<ITwoFactorProtector, TwoFactorProtector>();
+        services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.AddPolicy("auth", context => System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "local",
+                _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
+                }));
+        });
+        services.Configure<ISM.Application.Interfaces.Telegram.TelegramOptions>(configuration.GetSection("Telegram"));
+        services.AddScoped<TelegramUserContext>();
+        services.AddScoped<ISM.Domain.Interfaces.ITelegramRepository, ISM.Infrastructure.Repositories.Telegram.TelegramRepository>();
+        services.AddScoped<ISM.Application.Interfaces.Telegram.ITelegramService, ISM.Application.Services.Telegram.TelegramService>();
+        services.AddSingleton<ISM.Application.Interfaces.Telegram.ITelegramTransport, ISM.Infrastructure.Telegram.TelegramTransport>();
+        services.AddHostedService<TelegramWorker>();
         services.AddHttpContextAccessor();
+        services.AddMemoryCache();
         services.AddHttpClient();
+        services.AddSingleton(TimeProvider.System);
+        services.Configure<AssistantAiOptions>(configuration.GetSection(AssistantAiOptions.SectionName));
+        services.AddHttpClient<ILlmTextProvider, OllamaTextProvider>((sp, client) =>
+        {
+            var options = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AssistantAiOptions>>().Value;
+            client.BaseAddress = new Uri(options.OllamaBaseUrl.TrimEnd('/') + "/");
+            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(options.TimeoutSeconds, 3, 120));
+        });
+        services.Configure<ISM.Application.DTOs.Notifications.SmtpOptions>(configuration.GetSection("Notifications:Smtp"));
+        services.Configure<ISM.Application.DTOs.Notifications.WhatsAppOptions>(configuration.GetSection("Notifications:WhatsApp"));
+        services.AddHttpClient<ISM.Infrastructure.Notifications.NotificationTransport>(client => client.Timeout = TimeSpan.FromSeconds(25));
+        services.AddTransient<ISM.Application.Interfaces.Notifications.INotificationTransport>(sp => sp.GetRequiredService<ISM.Infrastructure.Notifications.NotificationTransport>());
+        services.AddTransient<ISM.Application.Interfaces.Notifications.IWhatsAppConnection>(sp => sp.GetRequiredService<ISM.Infrastructure.Notifications.NotificationTransport>());
+        services.AddScoped<ISM.Application.Interfaces.Notifications.INotificationDeliveryService, ISM.Infrastructure.Notifications.NotificationDeliveryService>();
 
         services.AddControllers();
         services.AddEndpointsApiExplorer();
@@ -103,6 +153,30 @@ public static class ServiceCollectionExtensions
                     IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtOptions.SecretKey)),
                     ClockSkew = TimeSpan.Zero
                 };
+                options.Events = new JwtBearerEvents
+                {
+                    OnTokenValidated = async context =>
+                    {
+                        var userIdValue = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+                        if (!int.TryParse(userIdValue, out var userId)) { context.Fail("Usuário inválido."); return; }
+                        var sessionId = context.Principal?.FindFirstValue("sid");
+                        var users = context.HttpContext.RequestServices.GetRequiredService<ISM.Domain.Interfaces.IUserRepository>();
+                        var user = await users.GetByIdAsync(userId, context.HttpContext.RequestAborted);
+                        if (user is { IsActive: false }) { context.Fail("Usuário inativo."); return; }
+                        if (sessionId == null)
+                        {
+                            // Tokens emitidos antes da inclusão das sessões expiram normalmente,
+                            // mas deixam de ser aceitos após uma troca de senha.
+                            if (user?.PasswordChangedAtUtc != null) context.Fail("Entre novamente.");
+                            return;
+                        }
+                        var sessions = context.HttpContext.RequestServices.GetRequiredService<ISM.Domain.Interfaces.IAuthSessionRepository>();
+                        var session = await sessions.FindAsync(sessionId, context.HttpContext.RequestAborted);
+                        if (user == null || session == null || session.UserId != userId ||
+                            session.RevokedAtUtc != null || session.ExpiresAtUtc <= DateTime.UtcNow)
+                            context.Fail("Sessão encerrada. Entre novamente.");
+                    }
+                };
             });
 
         services.AddAuthorizationBuilder()
@@ -124,6 +198,10 @@ public static class ServiceCollectionExtensions
                       .RequireAssertion(ctx =>
                           int.TryParse(ctx.User.FindFirstValue("restaurantId"), out var restaurantId) && restaurantId > 0))
             .AddPolicy(IsmPolicies.RestaurantAnyUser, policy =>
+                policy.RequireRole(IsmRoles.Admin, IsmRoles.Manager, IsmRoles.Chef, IsmRoles.Waiter, IsmRoles.Cashier)
+                      .RequireAssertion(ctx =>
+                          int.TryParse(ctx.User.FindFirstValue("restaurantId"), out var restaurantId) && restaurantId > 0))
+            .AddPolicy(IsmPolicies.RestaurantOrderOperator, policy =>
                 policy.RequireRole(IsmRoles.Admin, IsmRoles.Manager, IsmRoles.Chef, IsmRoles.Waiter)
                       .RequireAssertion(ctx =>
                           int.TryParse(ctx.User.FindFirstValue("restaurantId"), out var restaurantId) && restaurantId > 0));
@@ -173,6 +251,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IProductService, ProductService>();
         services.AddScoped<ICategoryService, CategoryService>();
         services.AddScoped<IDishService, DishService>();
+        services.AddScoped<IOrderService, OrderService>();
+        services.AddScoped<IDashboardService, DashboardService>();
+        services.AddScoped<IFinanceService, FinanceService>();
         services.AddScoped<IPricingCmvService, PricingCmvService>();
         services.AddScoped<IRestaurantService, RestaurantService>();
         services.AddScoped<IAuthService, AuthService>();
@@ -202,9 +283,23 @@ public static class ServiceCollectionExtensions
 
         // Importação por foto/PDF escaneado (visão computacional)
         services.Configure<PhotoImportOptions>(configuration.GetSection(PhotoImportOptions.SectionName));
-        services.AddHttpClient<IPhotoImportExtractor, LlmVisionPhotoExtractor>();
+        services.AddHttpClient<LlmVisionPhotoExtractor>(client => client.Timeout = TimeSpan.FromMinutes(3));
+        services.AddScoped<IPhotoImportExtractor>(sp => sp.GetRequiredService<LlmVisionPhotoExtractor>());
+        services.AddScoped<IReceiptVisionExtractor>(sp => sp.GetRequiredService<LlmVisionPhotoExtractor>());
         services.AddScoped<IPhotoImportService, PhotoImportService>();
+        services.AddScoped<ReceiptPreviewService>();
+        services.AddScoped<IReceiptConfirmationService, ReceiptConfirmationService>();
         
+        // Autenticação e configuração do IFood
+        services.Configure<IFoodOptions>(configuration.GetSection(IFoodOptions.SectionName));
+        services.AddHttpClient<IIFoodAuthClient, IFoodAuthClient>();
+        services.AddScoped<IIFoodConfigService, IFoodConfigService>();
+        services.AddScoped<IRestaurantIntegrationSettingsService, RestaurantIntegrationSettingsService>();
+
+        // Sincronização e atualização de cardápio no IFood
+        services.AddHttpClient<IIFoodCatalogClient, IFoodCatalogClient>();
+        services.AddScoped<IIFoodCatalogSyncService, IFoodCatalogSyncService>();
+
         // Criação do valor padrão de margem ideal para o preço de um produto
         services.Configure<PricingOptions>(configuration.GetSection(PricingOptions.SectionName));
 
@@ -213,7 +308,30 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISupplierAgent, SupplierAgent>();
         services.AddScoped<IPricingAgent, PricingCmvService>();
         services.AddScoped<ISystemAlertService, SystemAlertService>();
+        services.AddScoped<IAgentToolRegistry, AgentToolRegistry>();
+        services.AddScoped<IAgentIntentRouter, AgentIntentRouter>();
+        services.AddScoped<AssistantIntentCoordinator>();
+        services.AddScoped<ConstrainedOrchestrationService>();
+        services.AddScoped<IAutomationService, AutomationService>();
+        services.AddScoped<IAutomationRunner, AutomationRunner>();
+        services.AddScoped<IAgentTool, StockProductTool>();
+        services.AddScoped<IAgentTool, FinanceSummaryTool>();
+        services.AddScoped<IAgentTool, DishCostTool>();
+        services.AddScoped<IAgentTool, AlertContextTool>();
+        services.AddScoped<IAgentTool, StockReplenishmentTool>();
+        services.AddScoped<IAgentTool, DishPriceSimulationTool>();
+        services.AddScoped<IAgentTool, SupplierComparisonTool>();
+        services.AddScoped<IAgentTool, FinancePeriodTool>();
+        services.AddScoped<IAgentTool, SalesInsightsTool>();
+        services.AddScoped<IAgentTool, RevenueForecastTool>();
+        services.AddScoped<IAgentTool, LatestOrderTool>();
+        services.AddScoped<IAgentTool, RecentOrdersTool>();
+        services.AddScoped<IAgentTool, StockOverviewTool>();
+        services.AddScoped<IAgentTool, DishOverviewTool>();
+        services.AddScoped<IAgentTool, MenuStockImpactTool>();
+        services.AddScoped<IAssistantService, AssistantService>();
         services.AddHostedService<AgentsBackgroundScheduler>();
+        services.AddHostedService<NotificationDeliveryWorker>();
 
         return services;
     }

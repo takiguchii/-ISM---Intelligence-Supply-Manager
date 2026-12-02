@@ -1,12 +1,14 @@
 export interface User {
   id: number;
   name: string;
+  avatarDataUrl?: string | null;
   email: string;
   role: string;
   restaurantId: number | null;
 }
 
 export interface LoginRequest {
+  twoFactorCode?: string;
   email: string;
   password: string;
 }

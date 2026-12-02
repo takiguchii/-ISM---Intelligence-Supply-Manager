@@ -2,6 +2,7 @@ using ISM.Application.DTOs.DataImport;
 using ISM.Application.Interfaces.DataImport;
 using ISM.Domain.Modules.DataImport;
 using ISM.Domain.Interfaces;
+using System.Text.Json;
 
 namespace ISM.Application.Services.DataImport;
 
@@ -47,7 +48,8 @@ public sealed class ImportOrchestrator : IImportOrchestrator
         ImportContext context,
         CancellationToken ct)
     {
-        var importer = _importers.FirstOrDefault(i => i.CanHandle(contentType, fileName));
+        var importer = _importers.FirstOrDefault(i =>
+            i.HandlesEntity == context.TargetEntity && i.CanHandle(contentType, fileName));
         if (importer is null)
             throw new NotSupportedException(
                 $"Nenhum importador registrado para ContentType='{contentType}', arquivo='{fileName}'.");
@@ -91,6 +93,9 @@ public sealed class ImportOrchestrator : IImportOrchestrator
                 SourceRowNumber = e.SourceRowNumber,
                 EntityKeyValue = e.EntityKeyValue,
                 ErrorMessage = e.ErrorMessage
-            }).ToArray());
+            }).ToArray(),
+            string.IsNullOrWhiteSpace(a.ProcessedRecordsSerializedJson)
+                ? []
+                : JsonSerializer.Deserialize<IReadOnlyList<ImportProcessedRecordDto>>(a.ProcessedRecordsSerializedJson) ?? []);
     }
 }

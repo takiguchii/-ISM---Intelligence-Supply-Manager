@@ -1,9 +1,23 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useAuthStore } from '~/stores/auth'
+import WaiterPanel from '~/components/waiter/WaiterPanel.vue'
+import OrderBoard from '~/components/orders/OrderBoard.vue'
+import KitchenHistory from '~/components/kitchen/KitchenHistory.vue'
+import AdminOrderBoard from '~/components/orders/AdminOrderBoard.vue'
+
+definePageMeta({ layout: 'default' })
+
+const authStore = useAuthStore()
+const isWaiter = computed(
+  () => authStore.currentUser?.role === 'Waiter'
+)
+const isManager = computed(() => ['Admin', 'Manager'].includes(authStore.currentUser?.role ?? ''))
+</script>
+
 <template>
-  <main class="min-h-[calc(100vh-8rem)] flex items-center justify-center px-6">
-    <section class="max-w-xl w-full rounded-2xl border border-zinc-200 bg-white p-8 text-center shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-      <p class="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-600 dark:text-indigo-400">Pedidos</p>
-      <h1 class="mt-3 text-3xl font-bold text-zinc-900 dark:text-white">Pedidos</h1>
-      <p class="mt-3 text-sm text-zinc-600 dark:text-zinc-400">Em construção</p>
-    </section>
-  </main>
+  <WaiterPanel v-if="isWaiter" view="orders" />
+  <AdminOrderBoard v-else-if="isManager" />
+  <KitchenHistory v-else-if="authStore.currentUser?.role === 'Chef'" />
+  <OrderBoard v-else />
 </template>

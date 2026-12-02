@@ -1,64 +1,50 @@
-# Documentação da API ISM
+# API do ISM
 
-A API do ISM é desenvolvida em ASP.NET Core (.NET 8) e expõe a interface REST para o frontend Nuxt 3 e integrações externas.
+O backend é uma API REST em ASP.NET Core (.NET 8). Em desenvolvimento, a especificação interativa fica em `http://localhost:8080/swagger`. O Swagger/OpenAPI gerado pelo backend é a referência completa de rotas e contratos.
 
-## Swagger UI
+As rotas protegidas exigem JWT obtido por `POST /api/auth/login`. O backend aplica autorização por perfil e restaurante; o `restaurantId` do tenant vem da identidade autenticada, não de um valor escolhido pelo cliente.
 
-Durante o desenvolvimento local (via Docker ou `dotnet run`), a documentação interativa do Swagger está acessível em:
-- **Swagger UI:** [http://localhost:8080/swagger](http://localhost:8080/swagger)
+## Principais grupos
 
----
+| Grupo | Rotas | Finalidade |
+| --- | --- | --- |
+| Autenticação | `/api/auth/*` | Login, registro, sessão, troca de senha e autenticação de dois fatores. |
+| Dashboard | `/api/dashboard/metrics` | Indicadores do restaurante para `Admin` e `Manager`. |
+| Estoque | `/api/stock/products/*` | Produtos, consulta paginada e manutenção administrativa. |
+| Fornecedores | `/api/suppliers/*` | Cadastro e histórico de fornecedores. |
+| Cardápio | `/api/menu/categories/*`, `/api/menu/dishes/*` | Categorias, pratos, fichas e custos. |
+| Pedidos e comandas | `/api/orders/*` | Pedidos, filas operacionais, comandas e pagamentos registrados. |
+| Financeiro | `/api/finance/*` | Lançamentos e resumo financeiro administrativo. |
+| Importações | `/api/import/*` | Prévia, importação de arquivos/imagens, confirmação de recibos e histórico. |
+| Assistente e agentes | `/api/assistant/*` | Conversas, threads, ferramentas, alertas contextuais e automações. |
+| Alertas | `/api/system/alerts/*` | Consulta, leitura e descarte de alertas. |
+| Restaurante | `/api/me/restaurant/*`, `/api/restaurants/{id}/*` | Perfil, integração, assinatura e configuração de provedores. |
+| Equipe | `/api/users/*` | Usuários e permissões da equipe. |
+| Notificações e Telegram | `/api/me/notifications/*`, `/api/me/telegram/*`, `/api/notifications/whatsapp/*` | Preferências, prévias, histórico, testes e vínculo de Telegram. |
+| Sistema | `/api/system/status` | Estado da API e conectividade. |
 
-## Mapeamento de Endpoints
+As áreas operacionais de garçom, cozinha e caixa usam os contratos de pedidos e comandas, mas têm permissões distintas. Consulte [Perfis e autorização](../security/perfis-e-autorizacao.md) e [Fluxo de comandas](../development/fluxo-comandas.md).
 
-### 🔐 Autenticação & Sessão (`/api/auth`, `/api/dev`)
-- `POST /api/auth/login` — Autenticação por e-mail e senha (retorna JWT e Refresh Token).
-- `POST /api/auth/register` — Cadastro de novos usuários/restaurantes.
-- `GET  /api/auth/me` — Retorna dados do usuário autenticado no contexto atual.
-- `POST /api/auth/refresh-token` — Renovação de JWT via token de atualização.
-- `POST /api/dev/auth/login-as` — Endpoint de desenvolvimento para alternar identidade sem credenciais reais.
+## Configuração de provedores
 
-### ⚙️ Sistema & Healthcheck (`/api/system`)
-- `GET  /api/system/status` — Status do backend, uptime e conectividade com o MySQL.
+As credenciais de IA por restaurante são configuradas por `Admin` do restaurante ou `Manager`:
 
-### 📦 Gestão de Estoque & Produtos (`/api/stock/products`)
-- `GET    /api/stock/products` — Lista produtos do restaurante autenticado.
-- `GET    /api/stock/products/{id}` — Obtém detalhes de um produto.
-- `POST   /api/stock/products` — Cadastra um novo produto no estoque.
-- `PUT    /api/stock/products/{id}` — Atualiza os dados de um produto.
-- `DELETE /api/stock/products/{id}` — Remove/desativa um produto.
+- `GET/PUT /api/me/restaurant/agent-config` e `POST /api/me/restaurant/agent-config/test`: assistente e agentes.
+- `GET/PUT /api/me/restaurant/ai-config` e `POST /api/me/restaurant/ai-config/test`: extração por imagem.
+- As rotas equivalentes `/api/restaurants/{restaurantId}/agent-config` e `/ai-config` são restritas ao Super Admin da plataforma.
 
-### 🚚 Fornecedores (`/api/suppliers`)
-- `GET    /api/suppliers` — Lista fornecedores cadastrados.
-- `GET    /api/suppliers/{id}` — Detalhes do fornecedor.
-- `POST   /api/suppliers` — Cadastra novo fornecedor.
-- `PUT    /api/suppliers/{id}` — Atualiza fornecedor.
-- `DELETE /api/suppliers/{id}` — Remove fornecedor.
+A resposta de configuração não revela a chave salva. A API de importação e o estado dos agentes são explicados em [Instalação e configuração](../development/setup.md).
 
-### 🍽️ Cardápio: Categorias & Pratos (`/api/menu/*`)
-- `GET    /api/menu/categories` — Lista categorias do cardápio.
-- `POST   /api/menu/categories` — Cria nova categoria.
-- `PUT    /api/menu/categories/{id}` — Atualiza categoria.
-- `DELETE /api/menu/categories/{id}` — Remove categoria.
-- `GET    /api/menu/dishes` — Lista pratos do cardápio.
-- `GET    /api/menu/dishes/{id}` — Obtém detalhes e ficha técnica do prato.
-- `POST   /api/menu/dishes` — Cria prato.
-- `PUT    /api/menu/dishes/{id}` — Atualiza prato.
-- `DELETE /api/menu/dishes/{id}` — Remove prato.
+## Autenticação e exemplos
 
-### 📥 Importação de Dados & Auditoria (`/api/import`)
-- `POST /api/import/stock/products` — Importa produtos via CSV/Excel (`multipart/form-data`).
-- `POST /api/import/suppliers` — Importa fornecedores via CSV/Excel (`multipart/form-data`).
-- `POST /api/import/nfe/xml` — Importa nota fiscal de entrada via XML NF-e (SEFAZ).
-- `GET  /api/import/history` — Consulta o histórico de lotes importados (Audit Lineage).
-- `GET  /api/import/history/{importId}` — Detalhes e log de erros de um lote específico.
+1. Envie e-mail e senha para `POST /api/auth/login`.
+2. Use o access token retornado como `Authorization: Bearer <token>` nas rotas protegidas.
+3. Consulte `GET /api/auth/me` para verificar usuário, papel e restaurante da sessão.
 
-### 🏢 Restaurante & Configurações de IA (`/api/me/restaurant/*`, `/api/restaurants/*`)
-- `GET / PUT /api/me/restaurant/profile` — Consulta e atualiza o perfil do restaurante logado.
-- `GET / PUT /api/me/restaurant/ai-config` — Consulta e atualiza a chave/modelo de IA (Gemini/OpenAI).
-- `POST     /api/me/restaurant/ai-config/test` — Testa a conexão com a API de IA configurada.
+Exemplo de chamada:
 
-### 👥 Usuários & Permissões (`/api/users`)
-- `GET  /api/users` — Lista usuários com acesso ao restaurante.
-- `POST /api/users` — Convida/cadastra novo colaborador.
+```bash
+curl http://localhost:8080/api/system/status
+```
 
+Para chamadas autenticadas, acrescente o cabeçalho `Authorization`. As credenciais de seed são apenas para ambiente local; veja a [matriz de perfis](../security/perfis-e-autorizacao.md).

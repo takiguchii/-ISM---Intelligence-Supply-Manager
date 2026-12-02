@@ -19,6 +19,7 @@ public sealed class DishRepository : IDishRepository
         => await _dbContext.Dishes 
             .AsNoTracking()
             .Include(dish => dish.Ingredients)
+            .ThenInclude(ingredient => ingredient.Product)
             .FirstOrDefaultAsync(dish => dish.Id == id, cancellationToken);
 
     public async Task<IReadOnlyCollection<Dish>> GetAllDishesAsync(int? restaurantId = null, int? categoryId = null, CancellationToken cancellationToken = default)
@@ -117,4 +118,9 @@ public sealed class DishRepository : IDishRepository
 
         return await query;
     }
+
+    public async Task UpdateIFoodItemIdAsync(int dishId, string ifoodItemId, CancellationToken ct) =>
+        await _dbContext.Dishes
+            .Where(d => d.Id == dishId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(d => d.IFoodItemId, ifoodItemId), ct);
 }

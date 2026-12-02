@@ -1,493 +1,124 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { useConfirmation } from "~/composables/useConfirmation";
+import { financeService, FinanceEntryType, type FinanceEntry, type FinanceEntryRequest, type FinanceOverview } from "~/services/modules/finance/financeService";
+import FinanceCashFlowChart from "~/components/finance/FinanceCashFlowChart.vue";
+import FinanceExpenseChart from "~/components/finance/FinanceExpenseChart.vue";
+import FinanceTopSellingChart from "~/components/finance/FinanceTopSellingChart.vue";
+import AgentMascot2D from "~/components/assistant/AgentMascot2D.vue";
+import type { AgentMood } from "~/types/agentExperience";
 
-import AppLoader from "~/components/base/AppLoader.vue";
-import { useAuthStore } from "~/stores/auth";
+const confirmation = useConfirmation();
 
-const authStore = useAuthStore();
-const router = useRouter();
+const overview = ref<FinanceOverview | null>(null);
+const loading = ref(false);
+const saving = ref(false);
+const error = ref("");
+const success = ref("");
+const editingId = ref<number | null>(null);
+const showForm = ref(false);
+const pageNumber = ref(1);
+const pageSize = 10;
+const blankForm = (): FinanceEntryRequest => ({ description: "", category: "Outros", type: FinanceEntryType.Expense, amount: 0, dueDate: "", isSettled: false });
+const form = ref<FinanceEntryRequest>(blankForm());
+const financeMood = computed<AgentMood>(() => loading.value ? "thinking" : error.value ? "error" : success.value ? "success" : overview.value ? "curious" : "idle");
+const { canUse: canUseAssistant, openSpecialistChat } = useAssistantUi();
+const consultFinance = () => openSpecialistChat("finance", { sourceView: "financeiro", subject: "Consulta financeira do período" }, "Qual é o resumo do faturamento e das despesas deste mês?");
+const money = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const cards = computed(() => overview.value ? [
+  { label: "Receita de pedidos pagos", value: overview.value.summary.salesRevenue },
+  { label: "Outras receitas recebidas", value: overview.value.summary.otherIncome },
+  { label: "Despesas pagas", value: overview.value.summary.expenses },
+  { label: "Contas a receber", value: overview.value.summary.accountsReceivable },
+  { label: "Contas a pagar", value: overview.value.summary.accountsPayable }
+] : []);
 
-const isLoading = ref(true);
-
-onMounted(async () => {
-  const start = Date.now();
-
-  authStore.initFromStorage();
-
-  if (!authStore.isAuthenticated) {
-    router.push("/login");
-    return;
-  }
-
-  setTimeout(() => {
-    isLoading.value = false;
-  }, Math.max(0, 1000 - (Date.now() - start)));
-});
-
-/* Dados temporários — substituir pela API posteriormente */
-const financialSummary = ref({
-  revenue: 0,
-  expenses: 0,
-  accountsReceivable: 0,
-  accountsPayable: 0,
-});
-
-const balance = computed(() => {
-  return (
-    financialSummary.value.revenue - financialSummary.value.expenses
-  );
-});
-
-const formatCurrency = (value: number) => {
-  return new Intl.NumberFormat("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  }).format(value);
-};
+async function refresh() {
+  loading.value = true;
+  error.value = "";
+  try { overview.value = await financeService.get(pageNumber.value, pageSize); }
+  catch (err: any) { error.value = err?.data?.detail || "Não foi possível carregar o financeiro."; }
+  finally { loading.value = false; }
+}
+function openForm(entry?: FinanceEntry) {
+  error.value = ""; success.value = ""; editingId.value = entry?.id ?? null;
+  form.value = entry ? { description: entry.description, category: entry.category, type: entry.type, amount: entry.amount, dueDate: entry.dueDate.slice(0, 10), isSettled: !!entry.settledAtUtc } : blankForm();
+  showForm.value = true;
+}
+async function changePage(target: number) {
+  if (!overview.value?.entries || target < 1 || target > overview.value.entries.totalPages || target === pageNumber.value) return;
+  pageNumber.value = target;
+  await refresh();
+}
+async function save() {
+  if (saving.value) return;
+  saving.value = true; error.value = ""; success.value = "";
+  try {
+    if (editingId.value === null) await financeService.create(form.value);
+    else await financeService.update(editingId.value, form.value);
+    showForm.value = false; success.value = "Movimentação salva.";
+    await refresh();
+  } catch (err: any) { error.value = err?.data?.detail || err?.data?.title || "Não foi possível salvar a movimentação."; }
+  finally { saving.value = false; }
+}
+async function remove(entry: FinanceEntry) {
+  if (saving.value || !(await confirmation.ask({ title: "Excluir movimentação", message: "A movimentação será excluída e os totais financeiros serão atualizados.", context: entry.description, confirmLabel: "Excluir movimentação", tone: "danger" }))) return;
+  saving.value = true; error.value = ""; success.value = "";
+  try { await financeService.delete(entry.id); success.value = "Movimentação excluída."; await refresh(); }
+  catch (err: any) { error.value = err?.data?.detail || "Não foi possível excluir a movimentação."; }
+  finally { saving.value = false; }
+}
+onMounted(refresh);
 </script>
 
 <template>
-  <div class="light-page max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 space-y-8">
-    <AppLoader :visible="isLoading" />
-
-    <main class="flex-1">
-      <!-- Hero -->
-      <section
-        class="p-8 rounded-2xl bg-gradient-to-r from-zinc-900 via-zinc-900/90 to-zinc-950 border border-zinc-800 shadow-xl mb-8">
-        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-          <div>
-            <div
-              class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-zinc-800/80 border border-zinc-700/60 text-zinc-300 text-xs font-medium mb-4">
-              <span class="w-2 h-2 rounded-full bg-amber-400"></span>
-
-              Módulo financeiro
-            </div>
-
-            <h1 class="text-3xl sm:text-4xl font-bold text-white tracking-tight mb-3">
-              Financeiro
-            </h1>
-
-            <p class="text-zinc-400 text-sm sm:text-base max-w-2xl">
-              Acompanhe o faturamento, despesas, contas a pagar,
-              contas a receber e os principais indicadores financeiros
-              do negócio.
-            </p>
-          </div>
-
-          <div class="flex items-center gap-3">
-            <button
-              class="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/60 text-sm font-semibold text-zinc-200 transition">
-              Exportar
-            </button>
-
-            <button
-              class="px-4 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-sm font-semibold transition">
-              + Nova movimentação
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <!-- Resumo financeiro -->
-      <section class="mb-8">
-        <div class="flex items-center justify-between mb-4">
-          <div>
-            <h2 class="text-lg font-semibold text-white">
-              Resumo financeiro
-            </h2>
-
-            <p class="text-sm text-zinc-500 mt-1">
-              Visão geral do período atual
-            </p>
-          </div>
-
-          <span class="text-xs px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400">
-            Este mês
-          </span>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          <!-- Faturamento -->
-          <div class="p-5 rounded-2xl bg-zinc-900/80 border border-zinc-800 hover:border-zinc-700 transition">
-            <div class="flex items-center justify-between mb-5">
-              <div
-                class="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center">
-                <svg class="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                    d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-              </div>
-
-              <span class="text-xs font-medium text-emerald-400">
-                Receita
-              </span>
-            </div>
-
-            <p class="text-sm text-zinc-500 mb-1">
-              Faturamento
-            </p>
-
-            <p class="text-2xl font-bold text-white">
-              {{ formatCurrency(financialSummary.revenue) }}
-            </p>
-          </div>
-
-          <!-- Despesas -->
-          <div class="p-5 rounded-2xl bg-zinc-900/80 border border-zinc-800 hover:border-zinc-700 transition">
-            <div class="flex items-center justify-between mb-5">
-              <div class="w-10 h-10 rounded-xl bg-red-500/10 border border-red-500/20 flex items-center justify-center">
-                <svg class="w-5 h-5 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                    d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-2m4-6h-6m0 0l3-3m-3 3l3 3" />
-                </svg>
-              </div>
-
-              <span class="text-xs font-medium text-red-400">
-                Saídas
-              </span>
-            </div>
-
-            <p class="text-sm text-zinc-500 mb-1">
-              Despesas
-            </p>
-
-            <p class="text-2xl font-bold text-white">
-              {{ formatCurrency(financialSummary.expenses) }}
-            </p>
-          </div>
-
-          <!-- A receber -->
-          <div class="p-5 rounded-2xl bg-zinc-900/80 border border-zinc-800 hover:border-zinc-700 transition">
-            <div class="flex items-center justify-between mb-5">
-              <div
-                class="w-10 h-10 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center">
-                <svg class="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                    d="M3 10h18M7 15h1m4 0h1m-9 4h16a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                </svg>
-              </div>
-
-              <span class="text-xs font-medium text-blue-400">
-                Entrada
-              </span>
-            </div>
-
-            <p class="text-sm text-zinc-500 mb-1">
-              A receber
-            </p>
-
-            <p class="text-2xl font-bold text-white">
-              {{ formatCurrency(financialSummary.accountsReceivable) }}
-            </p>
-          </div>
-
-          <!-- A pagar -->
-          <div class="p-5 rounded-2xl bg-zinc-900/80 border border-zinc-800 hover:border-zinc-700 transition">
-            <div class="flex items-center justify-between mb-5">
-              <div
-                class="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center">
-                <svg class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                    d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-              </div>
-
-              <span class="text-xs font-medium text-amber-400">
-                Pendências
-              </span>
-            </div>
-
-            <p class="text-sm text-zinc-500 mb-1">
-              A pagar
-            </p>
-
-            <p class="text-2xl font-bold text-white">
-              {{ formatCurrency(financialSummary.accountsPayable) }}
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <!-- Resultado + Movimentações -->
-      <section class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
-        <!-- Resultado -->
-        <div class="lg:col-span-1 p-6 rounded-2xl bg-zinc-900/80 border border-zinc-800">
-          <div class="flex items-center justify-between mb-6">
-            <div>
-              <h2 class="text-lg font-semibold text-white">
-                Resultado
-              </h2>
-
-              <p class="text-sm text-zinc-500 mt-1">
-                Receita - despesas
-              </p>
-            </div>
-
-            <div class="w-10 h-10 rounded-xl bg-zinc-800 flex items-center justify-center">
-              <svg class="w-5 h-5 text-zinc-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                  d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-            </div>
-          </div>
-
-          <div class="mb-6">
-            <p class="text-3xl font-bold text-white">
-              {{ formatCurrency(balance) }}
-            </p>
-
-            <p class="text-xs text-zinc-500 mt-2">
-              Resultado acumulado do período
-            </p>
-          </div>
-
-          <div class="space-y-4">
-            <div>
-              <div class="flex justify-between text-sm mb-2">
-                <span class="text-zinc-400">
-                  Entradas
-                </span>
-
-                <span class="text-emerald-400 font-medium">
-                  {{ formatCurrency(financialSummary.revenue) }}
-                </span>
-              </div>
-
-              <div class="h-2 rounded-full bg-zinc-800 overflow-hidden">
-                <div class="h-full rounded-full bg-emerald-500 w-0"></div>
-              </div>
-            </div>
-
-            <div>
-              <div class="flex justify-between text-sm mb-2">
-                <span class="text-zinc-400">
-                  Saídas
-                </span>
-
-                <span class="text-red-400 font-medium">
-                  {{ formatCurrency(financialSummary.expenses) }}
-                </span>
-              </div>
-
-              <div class="h-2 rounded-full bg-zinc-800 overflow-hidden">
-                <div class="h-full rounded-full bg-red-500 w-0"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Movimentações -->
-        <div class="lg:col-span-2 p-6 rounded-2xl bg-zinc-900/80 border border-zinc-800">
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
-            <div>
-              <h2 class="text-lg font-semibold text-white">
-                Movimentações recentes
-              </h2>
-
-              <p class="text-sm text-zinc-500 mt-1">
-                Últimas entradas e saídas registradas
-              </p>
-            </div>
-
-            <button class="text-xs font-semibold text-zinc-300 hover:text-white transition">
-              Ver todas →
-            </button>
-          </div>
-
-          <!-- Empty state -->
-          <div
-            class="min-h-[220px] flex flex-col items-center justify-center text-center border border-dashed border-zinc-800 rounded-xl">
-            <div class="w-12 h-12 rounded-xl bg-zinc-800/80 flex items-center justify-center mb-4">
-              <svg class="w-6 h-6 text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                  d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h10a2 2 0 012 2v12a2 2 0 01-2 2z" />
-              </svg>
-            </div>
-
-            <h3 class="text-sm font-semibold text-zinc-300">
-              Nenhuma movimentação encontrada
-            </h3>
-
-            <p class="text-xs text-zinc-500 max-w-sm mt-2">
-              As movimentações financeiras cadastradas
-              aparecerão aqui.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <!-- Contas -->
-      <section class="mb-8">
-        <div class="mb-4">
-          <h2 class="text-lg font-semibold text-white">
-            Contas
-          </h2>
-
-          <p class="text-sm text-zinc-500 mt-1">
-            Controle das obrigações e valores pendentes
-          </p>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <!-- Contas a pagar -->
-          <div class="p-6 rounded-2xl bg-zinc-900/80 border border-zinc-800">
-            <div class="flex items-start justify-between mb-6">
-              <div>
-                <div class="flex items-center gap-3">
-                  <div
-                    class="w-10 h-10 rounded-xl bg-red-500/10 border border-red-500/20 flex items-center justify-center">
-                    <svg class="w-5 h-5 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-2m4-6h-6m0 0l3-3m-3 3l3 3" />
-                    </svg>
-                  </div>
-
-                  <div>
-                    <h3 class="font-semibold text-white">
-                      Contas a pagar
-                    </h3>
-
-                    <p class="text-xs text-zinc-500 mt-1">
-                      Despesas pendentes
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <span class="text-xs px-2.5 py-1 rounded-lg bg-red-500/10 text-red-400 border border-red-500/20">
-                0 pendentes
-              </span>
-            </div>
-
-            <div class="flex items-end justify-between">
-              <div>
-                <p class="text-xs text-zinc-500 mb-1">
-                  Total pendente
-                </p>
-
-                <p class="text-2xl font-bold text-white">
-                  {{ formatCurrency(financialSummary.accountsPayable) }}
-                </p>
-              </div>
-
-              <button
-                class="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/60 text-xs font-semibold text-zinc-300 hover:text-white transition">
-                Gerenciar
-              </button>
-            </div>
-          </div>
-
-          <!-- Contas a receber -->
-          <div class="p-6 rounded-2xl bg-zinc-900/80 border border-zinc-800">
-            <div class="flex items-start justify-between mb-6">
-              <div>
-                <div class="flex items-center gap-3">
-                  <div
-                    class="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center">
-                    <svg class="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M3 10h18M7 15h1m4 0h1m-9 4h16a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                    </svg>
-                  </div>
-
-                  <div>
-                    <h3 class="font-semibold text-white">
-                      Contas a receber
-                    </h3>
-
-                    <p class="text-xs text-zinc-500 mt-1">
-                      Valores que ainda serão recebidos
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <span
-                class="text-xs px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                0 pendentes
-              </span>
-            </div>
-
-            <div class="flex items-end justify-between">
-              <div>
-                <p class="text-xs text-zinc-500 mb-1">
-                  Total a receber
-                </p>
-
-                <p class="text-2xl font-bold text-white">
-                  {{ formatCurrency(financialSummary.accountsReceivable) }}
-                </p>
-              </div>
-
-              <button
-                class="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/60 text-xs font-semibold text-zinc-300 hover:text-white transition">
-                Gerenciar
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- DRE -->
-      <section class="p-6 rounded-2xl bg-zinc-900/80 border border-zinc-800">
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
-          <div>
-            <h2 class="text-lg font-semibold text-white">
-              DRE
-            </h2>
-
-            <p class="text-sm text-zinc-500 mt-1">
-              Demonstração do Resultado do Exercício
-            </p>
-          </div>
-
-          <span class="text-xs px-3 py-1.5 rounded-full bg-zinc-800/80 border border-zinc-700/60 text-zinc-400">
-            Em desenvolvimento
-          </span>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div class="p-4 rounded-xl bg-zinc-950/60 border border-zinc-800">
-            <p class="text-xs text-zinc-500 mb-2">
-              Receita operacional
-            </p>
-
-            <p class="text-lg font-bold text-zinc-200">
-              {{ formatCurrency(financialSummary.revenue) }}
-            </p>
-          </div>
-
-          <div class="p-4 rounded-xl bg-zinc-950/60 border border-zinc-800">
-            <p class="text-xs text-zinc-500 mb-2">
-              Custos e despesas
-            </p>
-
-            <p class="text-lg font-bold text-zinc-200">
-              {{ formatCurrency(financialSummary.expenses) }}
-            </p>
-          </div>
-
-          <div class="p-4 rounded-xl bg-zinc-950/60 border border-zinc-800">
-            <p class="text-xs text-zinc-500 mb-2">
-              Resultado líquido
-            </p>
-
-            <p class="text-lg font-bold" :class="balance >= 0
-              ? 'text-emerald-400'
-              : 'text-red-400'
-              ">
-              {{ formatCurrency(balance) }}
-            </p>
-          </div>
-        </div>
-
-        <div class="mt-5 p-4 rounded-xl bg-zinc-950/40 border border-dashed border-zinc-800">
-          <p class="text-xs text-zinc-500 leading-relaxed">
-            O detalhamento da DRE será disponibilizado após a
-            integração com os dados financeiros da empresa.
-          </p>
-        </div>
-      </section>
-    </main>
+  <ConfirmationDialog :state="confirmation.state" @confirm="confirmation.accept" @cancel="confirmation.cancel" />
+  <div class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div><h1 class="text-2xl font-bold dark:text-white">Financeiro</h1><p class="text-sm text-zinc-500">Receitas e despesas do mês atual; contas pendentes de todos os períodos.</p></div>
+      <div class="flex gap-2"><button class="px-4 py-2 rounded-xl border border-zinc-300 dark:border-zinc-700 text-sm" :disabled="loading" @click="refresh">Atualizar</button><button class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm" @click="openForm()">Nova movimentação</button></div>
+    </div>
+    <section v-if="canUseAssistant" data-agent-card="finance" class="flex flex-wrap items-center gap-4 rounded-2xl border border-amber-200 bg-amber-50/60 p-4 sm:p-5 dark:border-amber-500/25 dark:bg-amber-500/5">
+      <AgentMascot2D agent="finance" :mood="financeMood" size="sm" />
+      <div class="min-w-[12rem] flex-1">
+        <h2 class="font-semibold text-zinc-900 dark:text-zinc-100">Agente Financeiro</h2>
+        <p class="mt-1 text-sm text-zinc-600 dark:text-zinc-300">Consulte faturamento, despesas e o total de contas a pagar e a receber.</p>
+      </div>
+      <button type="button" class="rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-zinc-700 focus-visible:ring-2 focus-visible:ring-amber-500 dark:bg-amber-300 dark:text-zinc-950 dark:hover:bg-amber-200" @click="consultFinance">Conversar com o agente</button>
+    </section>
+    <p v-if="error" role="alert" class="p-4 rounded-xl bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300">{{ error }}</p>
+    <p v-if="success" role="status" class="text-sm text-emerald-600">{{ success }}</p>
+    <p v-if="loading && !overview" class="text-sm text-zinc-500">Carregando financeiro...</p>
+    <div v-if="overview" class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div v-for="card in cards" :key="card.label" class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5"><p class="text-xs text-zinc-500">{{ card.label }}</p><p class="mt-2 text-xl font-bold dark:text-white">{{ money(card.value) }}</p></div>
+    </div>
+    <section v-if="overview" class="grid gap-5 lg:grid-cols-2">
+      <FinanceExpenseChart :data="overview.analytics.expensesByCategory" />
+      <FinanceTopSellingChart :data="overview.analytics.topSellingItems" />
+      <div class="lg:col-span-2"><FinanceCashFlowChart :data="overview.analytics.cashFlow" /></div>
+    </section>
+    <section v-if="showForm" class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5">
+      <h2 class="font-bold dark:text-white">{{ editingId === null ? 'Nova movimentação' : 'Editar movimentação' }}</h2>
+      <form class="mt-4 grid gap-4 sm:grid-cols-2" @submit.prevent="save">
+        <label class="text-sm dark:text-zinc-200">Descrição<input v-model="form.description" required maxlength="150" class="mt-1 block w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent p-2" /></label>
+        <label class="text-sm dark:text-zinc-200">Categoria<input v-model="form.category" required maxlength="80" placeholder="Ex.: Insumos, Pessoal, Utilidades" class="mt-1 block w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent p-2" /></label>
+        <label class="text-sm dark:text-zinc-200">Tipo<select v-model.number="form.type" class="mt-1 block w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2"><option :value="FinanceEntryType.Income">Receita avulsa</option><option :value="FinanceEntryType.Expense">Despesa</option></select></label>
+        <label class="text-sm dark:text-zinc-200">Valor<input v-model.number="form.amount" required type="number" min="0.01" max="99999999.99" step="0.01" class="mt-1 block w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent p-2" /></label>
+        <label class="text-sm dark:text-zinc-200">Vencimento<input v-model="form.dueDate" required type="date" class="mt-1 block w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-transparent p-2" /></label>
+        <label class="flex items-center gap-2 text-sm dark:text-zinc-200"><input v-model="form.isSettled" type="checkbox" /> Recebida ou paga</label>
+        <div class="flex gap-2 sm:col-span-2"><button type="submit" :disabled="saving" class="px-4 py-2 rounded-lg bg-indigo-600 text-white disabled:opacity-50">Salvar</button><button type="button" class="px-4 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700" @click="showForm = false">Cancelar</button></div>
+      </form>
+    </section>
+    <section v-if="overview" class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-4">
+      <h2 class="font-bold dark:text-white">Movimentações avulsas</h2>
+      <p v-if="!overview.entries.items.length" class="text-sm text-zinc-500">Nenhuma movimentação cadastrada.</p>
+      <div v-for="entry in overview.entries.items" :key="entry.id" class="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 dark:border-zinc-800 pt-4">
+        <div><p class="font-semibold dark:text-white">{{ entry.description }}</p><p class="text-xs text-zinc-500">{{ entry.category }} · {{ entry.type === FinanceEntryType.Income ? 'Receita' : 'Despesa' }} · vencimento {{ entry.dueDate.slice(0, 10).split('-').reverse().join('/') }} · {{ entry.settledAtUtc ? 'Quitada' : 'Pendente' }}</p></div>
+        <div class="flex items-center gap-3"><span class="font-bold dark:text-white">{{ money(entry.amount) }}</span><button class="text-xs text-indigo-600" @click="openForm(entry)">Editar</button><button class="text-xs text-red-600" :disabled="saving" @click="remove(entry)">Excluir</button></div>
+      </div>
+      <div v-if="overview.entries.totalPages > 1" class="flex items-center justify-between border-t border-zinc-200 dark:border-zinc-800 pt-4 text-sm">
+        <span class="text-zinc-500">{{ overview.entries.totalCount }} movimentações · página {{ overview.entries.pageNumber }} de {{ overview.entries.totalPages }}</span>
+        <div class="flex gap-2"><button class="rounded-lg border border-zinc-300 dark:border-zinc-700 px-3 py-1.5 disabled:opacity-40" :disabled="!overview.entries.hasPreviousPage || loading" @click="changePage(pageNumber - 1)">Anterior</button><button class="rounded-lg border border-zinc-300 dark:border-zinc-700 px-3 py-1.5 disabled:opacity-40" :disabled="!overview.entries.hasNextPage || loading" @click="changePage(pageNumber + 1)">Próxima</button></div>
+      </div>
+    </section>
   </div>
 </template>

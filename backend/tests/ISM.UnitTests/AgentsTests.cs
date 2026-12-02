@@ -55,11 +55,21 @@ public class AgentsTests
             var result = Dishes.Where(d => d.Ingredients.Any(i => i.ProductId == productId)).ToList();
             return Task.FromResult<IReadOnlyCollection<Dish>>(result);
         }
+
+        public Task UpdateIFoodItemIdAsync(int dishId, string ifoodItemId, CancellationToken ct)
+        {
+            var dish = Dishes.FirstOrDefault(d => d.Id == dishId);
+            if (dish != null) dish.IFoodItemId = ifoodItemId;
+            return Task.CompletedTask;
+        }
     }
 
     private class FakeSystemAlertRepository : ISystemAlertRepository
     {
         public List<SystemAlert> Alerts { get; } = new();
+
+        public Task<int> DismissAllAsync(int restaurantId, int userId, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
 
         public Task<SystemAlert> CreateAsync(SystemAlert alert, CancellationToken cancellationToken = default)
         {

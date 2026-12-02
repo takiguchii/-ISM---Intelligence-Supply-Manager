@@ -1,4 +1,6 @@
 using ISM.Domain.Interfaces;
+using ISM.Domain.Entities;
+using ISM.Application.Services.Notifications;
 using ISM.Domain.Modules.System.Entities;
 using ISM.Domain.Modules.System.Enums;
 using ISM.Infrastructure.Data.Context;
@@ -71,8 +73,60 @@ public sealed class SystemAlertRepository : ISystemAlertRepository
     public async Task<SystemAlert> CreateAsync(SystemAlert alert, CancellationToken cancellationToken = default)
     {
         _dbContext.Set<SystemAlert>().Add(alert);
+        var recipients = await _dbContext.Users.IgnoreQueryFilters()
+            .Where(u => u.IsActive && u.RestaurantId == alert.RestaurantId &&
+                (u.Role == "Admin" || u.Role == "Manager") &&
+                (u.EmailNotificationsEnabled || u.WhatsAppNotificationsEnabled || _dbContext.Set<TelegramConnection>().Any(t => t.UserId == u.Id && t.RestaurantId == alert.RestaurantId && t.ChatId != null && t.AlertsEnabled && _dbContext.Restaurants.Any(r => r.Id == t.RestaurantId && r.TelegramIntegrationEnabled))))
+            .ToListAsync(cancellationToken);
+        var telegramLinks = await _dbContext.Set<TelegramConnection>()
+            .Where(t => t.RestaurantId == alert.RestaurantId && t.ChatId != null && t.AlertsEnabled && _dbContext.Restaurants.Any(r => r.Id == t.RestaurantId && r.TelegramIntegrationEnabled))
+            .ToDictionaryAsync(t => t.UserId, cancellationToken);
+        await _dbContext.Restaurants.FirstOrDefaultAsync(r => r.Id == alert.RestaurantId, cancellationToken);
+        var now = DateTime.UtcNow;
+        foreach (var user in recipients.Where(u => NotificationPolicy.CanReceive(u, alert)))
+        {
+            void Queue(string channel, string recipient)
+            {
+                var restaurant = _dbContext.Restaurants.Local.FirstOrDefault(r => r.Id == alert.RestaurantId);
+                var message = NotificationMessageFormatter.Render(NotificationMessageFormatter.ScenarioFor(alert.AlertType), channel,
+                    restaurant?.Name ?? "Seu restaurante", restaurant?.TimeZone ?? "America/Sao_Paulo",
+                    alert.GeneratedAtUtc, NotificationLinkService.PublicAppUrl, false, alert);
+                _dbContext.Set<NotificationDelivery>().Add(new()
+                {
+                    Alert = alert, UserId = user.Id, RestaurantId = alert.RestaurantId,
+                    Channel = channel, Recipient = recipient, Subject = message.Subject, Body = message.Text,
+                    HtmlBody = message.Html, Scenario = message.Scenario,
+                    CreatedAtUtc = now, NextAttemptAtUtc = now
+                });
+            }
+            if (telegramLinks.TryGetValue(user.Id, out var telegram))
+                Queue("telegram", telegram.ChatId!.Value.ToString(global::System.Globalization.CultureInfo.InvariantCulture));
+            if (user.EmailNotificationsEnabled)
+                Queue("email", user.NotificationEmailAddress ?? user.Email);
+            if (user.WhatsAppNotificationsEnabled && !string.IsNullOrWhiteSpace(user.WhatsAppPhone))
+                Queue("whatsapp", user.WhatsAppPhone);
+        }
         await _dbContext.SaveChangesAsync(cancellationToken);
         return alert;
+    }
+
+    public async Task<int> DismissAllAsync(int restaurantId, int userId, CancellationToken cancellationToken = default)
+    {
+        var alerts = await _dbContext.Set<SystemAlert>()
+            .Where(alert => alert.RestaurantId == restaurantId && !alert.IsDismissed)
+            .ToListAsync(cancellationToken);
+
+        var now = DateTime.UtcNow;
+        foreach (var alert in alerts)
+        {
+            alert.IsDismissed = true;
+            alert.DismissedAtUtc = now;
+            alert.DismissedByUserId = userId;
+            alert.UpdatedAtUtc = now;
+        }
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        return alerts.Count;
     }
 
     public async Task<SystemAlert?> UpdateAsync(SystemAlert alert, CancellationToken cancellationToken = default)
@@ -80,14 +134,19 @@ public sealed class SystemAlertRepository : ISystemAlertRepository
         var existing = await _dbContext.Set<SystemAlert>().FirstOrDefaultAsync(a => a.Id == alert.Id, cancellationToken);
         if (existing is null) return null;
 
-        existing.IsRead = alert.IsRead;
-        existing.IsDismissed = alert.IsDismissed;
-        existing.ReadAtUtc = alert.ReadAtUtc;
-        existing.DismissedAtUtc = alert.DismissedAtUtc;
-        existing.DismissedByUserId = alert.DismissedByUserId;
+        if (alert.IsRead && !existing.IsRead)
+        {
+            existing.IsRead = true;
+            existing.ReadAtUtc = alert.ReadAtUtc;
+        }
+        if (alert.IsDismissed && !existing.IsDismissed)
+        {
+            existing.IsDismissed = true;
+            existing.DismissedAtUtc = alert.DismissedAtUtc;
+            existing.DismissedByUserId = alert.DismissedByUserId;
+        }
         existing.UpdatedAtUtc = DateTime.UtcNow;
 
-        _dbContext.Set<SystemAlert>().Update(existing);
         await _dbContext.SaveChangesAsync(cancellationToken);
         return existing;
     }

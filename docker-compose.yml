@@ -37,10 +37,36 @@ services:
       NUGET_PACKAGES: /root/.nuget/packages
       NUGET_HTTP_CACHE_PATH: /root/.nuget/http-cache
       ConnectionStrings__DefaultConnection: Server=mysql;Port=3306;Database=${MYSQL_DATABASE};User=${MYSQL_USER};Password=${MYSQL_PASSWORD};
+      Jwt__SecretKey: ${JWT_SECRET_KEY:-local-only-change-before-deploy-1234567890}
       Database__Provider: MySql
+      DataProtection__KeyPath: /var/lib/ism/keys
+      Notifications__Smtp__Enabled: ${SMTP_ENABLED:-false}
+      Notifications__Smtp__Host: ${SMTP_HOST:-}
+      Notifications__Smtp__Port: ${SMTP_PORT:-587}
+      Notifications__Smtp__Security: ${SMTP_SECURITY:-StartTls}
+      Notifications__Smtp__Username: ${SMTP_USERNAME:-}
+      Notifications__Smtp__Password: ${SMTP_PASSWORD:-}
+      Notifications__Smtp__FromAddress: ${SMTP_FROM_ADDRESS:-}
+      Notifications__Smtp__FromName: ${SMTP_FROM_NAME:-ISM}
+      Notifications__WhatsApp__Enabled: ${WHATSAPP_ENABLED:-false}
+      Notifications__WhatsApp__BaseUrl: ${WHATSAPP_BASE_URL:-http://whatsapp:3000}
+      Notifications__WhatsApp__ApiKey: ${WHATSAPP_API_KEY:-}
+      Notifications__WhatsApp__Session: ${WHATSAPP_SESSION:-default}
       Cors__AllowedOrigins: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://frontend:3000}
+      Telegram__Enabled: ${TELEGRAM_ENABLED:-false}
+      Telegram__BotToken: ${TELEGRAM_BOT_TOKEN:-}
+      Telegram__BotUsername: ${TELEGRAM_BOT_USERNAME:-}
+      Telegram__BotId: ${TELEGRAM_BOT_ID:-9092439014}
+      Telegram__IsmUrl: ${TELEGRAM_ISM_URL:-http://localhost:3000}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
       SEED_PASSWORD: ${SEED_PASSWORD:-}
+      AssistantAi__Enabled: ${ASSISTANT_AI_ENABLED:-false}
+      AssistantAi__OllamaBaseUrl: ${ASSISTANT_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      AssistantAi__Model: ${ASSISTANT_AI_MODEL:-gemma3:270m}
+      AssistantAi__TimeoutSeconds: ${ASSISTANT_AI_TIMEOUT_SECONDS:-20}
+      PhotoImport__ApiEndpoint: ${PHOTO_IMPORT_API_ENDPOINT:-http://host.docker.internal:11434}
+      PhotoImport__Model: ${PHOTO_IMPORT_MODEL:-qwen3.5:4b}
+      PhotoImport__ApiKey: ${PHOTO_IMPORT_APIKEY:-}
     depends_on:
       mysql:
         condition: service_healthy
@@ -53,11 +79,14 @@ services:
     links:
       - "mysql:mysql"
       - "mysql:db"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "${BACKEND_PORT:-8080}:8080"
     volumes:
       - ./backend:/workspace/backend:z
       - nuget_packages:/root/.nuget/packages
+      - data_protection_keys:/var/lib/ism/keys
     networks:
       ism-network:
         aliases:
@@ -71,6 +100,7 @@ services:
     environment:
       CHOKIDAR_USEPOLLING: "true"
       NUXT_API_BASE: ${NUXT_API_BASE}
+      NUXT_PUBLIC_API_BASE: ${NUXT_PUBLIC_API_BASE:-http://localhost:8080}
       NUXT_TELEMETRY_DISABLED: "1"
     depends_on:
       backend:
@@ -144,6 +174,7 @@ services:
 volumes:
   mysql_data:
     name: ism_mysql_${ISM_BRANCH_SLUG:-default}
+  data_protection_keys:
   nuget_packages:
   frontend_node_modules:
   frontend_nuxt:

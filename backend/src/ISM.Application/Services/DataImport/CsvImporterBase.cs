@@ -87,6 +87,7 @@ public abstract class CsvImporterBase : IFileImporter
 
         var newOrUpdatedIds = new List<int>();
         var lineage = new Dictionary<int, int>();
+        var processedRecords = new List<ImportProcessedRecordDto>();
 
         await OnBeforeRowsAsync(context, ct);
 
@@ -99,6 +100,11 @@ public abstract class CsvImporterBase : IFileImporter
                 var entityId = await ImportRowAsync(row, context, rowNumber, ct);
                 newOrUpdatedIds.Add(entityId);
                 lineage[rowNumber] = entityId;
+                processedRecords.Add(new ImportProcessedRecordDto(
+                    rowNumber,
+                    entityId,
+                    GetRowKeyValue(row)?.Trim() is { Length: > 0 } displayName ? displayName : $"{context.TargetEntity} #{entityId}",
+                    GetRowSummary(row)));
                 audit.RecordsSucceeded++;
             }
             catch (Exception ex)
@@ -130,7 +136,8 @@ public abstract class CsvImporterBase : IFileImporter
             await _auditRepo.AppendErrorsAsync(audit.ImportId, errors, ct);
 
         var lineageJson = lineage.Count == 0 ? null : JsonSerializer.Serialize(lineage);
-        await _auditRepo.FinishImportAsync(audit.ImportId, audit.RecordsSucceeded, audit.RecordsFailed, lineageJson, ct);
+        var processedRecordsJson = processedRecords.Count == 0 ? null : JsonSerializer.Serialize(processedRecords);
+        await _auditRepo.FinishImportAsync(audit.ImportId, audit.RecordsSucceeded, audit.RecordsFailed, lineageJson, ct, processedRecordsJson);
 
         return new ImportResultDto
         {
@@ -176,6 +183,8 @@ public abstract class CsvImporterBase : IFileImporter
 
     /// <summary>Valor-chave da linha para o log de erros (ex: nome). Retorna null quando ausente.</summary>
     protected abstract string? GetRowKeyValue(Dictionary<string, string> row);
+
+    protected virtual string? GetRowSummary(Dictionary<string, string> row) => null;
 
     /// <summary>
     /// Hook executado após o loop de linhas, com a lista de ids criados/atualizados.

@@ -34,6 +34,14 @@ export interface ImportAuditDto {
 export interface ImportAuditDetailDto extends ImportAuditDto {
   sourceOriginalFilename?: string | null;
   errors: ImportErrorDto[];
+  processedRecords: ImportProcessedRecordDto[];
+}
+
+export interface ImportProcessedRecordDto {
+  sourceRowNumber: number;
+  entityId: number;
+  displayName: string;
+  summary?: string | null;
 }
 
 // ===== Dry-run / confirmação por categoria =====
@@ -55,6 +63,73 @@ export interface ImportPreviewDto {
   headers: string[];
   unmappedColumns: string[];
   categories: CategoryConfirmationDto[];
+}
+
+export interface ReceiptPreviewDto {
+  sha256: string;
+  documentKind: string;
+  supplier?: string | null;
+  documentNumber?: string | null;
+  issueDate?: string | null;
+  items: Array<{ description: string; quantity?: number | null; unit?: string | null; unitPrice?: number | null; lineTotal?: number | null }>;
+  subtotal?: number | null;
+  discount?: number | null;
+  total?: number | null;
+  taxes?: number | null;
+  paymentMethod?: string | null;
+  uncertainFields: string[];
+  validationIssues: string[];
+  decision: string;
+  requiresConfirmation: boolean;
+  fiscalDocument: boolean;
+}
+
+export async function previewReceipt(file: File): Promise<ReceiptPreviewDto> {
+  const runtimeConfig = useRuntimeConfig();
+  const token = process.client ? localStorage.getItem("auth_token") : "";
+  const formData = new FormData();
+  formData.append("file", file);
+  return await $fetch<ReceiptPreviewDto>(`${runtimeConfig.public.apiBase}/api/import/receipt-preview`, {
+    method: "POST",
+    body: formData,
+    headers: token ? { Authorization: `Bearer ${token}` } : {}
+  });
+}
+
+export interface ReceiptProductMappingDto {
+  lineIndex: number;
+  productId: number;
+  quantityInStockUnit: number;
+  conversionNote?: string | null;
+  newProductName?: string | null;
+  newProductUnit?: string | null;
+  newProductMinimumQuantity?: number | null;
+  newProductMaximumQuantity?: number | null;
+}
+
+export interface ReceiptConfirmationResultDto {
+  importId: string;
+  alreadyConfirmed: boolean;
+  productsUpdated: number;
+  sha256: string;
+}
+
+export async function confirmReceipt(file: File, confirmation: {
+  confirm: true;
+  idempotencyKey: string;
+  expectedSha256: string;
+  productMappings: ReceiptProductMappingDto[];
+}): Promise<ReceiptConfirmationResultDto> {
+  const runtimeConfig = useRuntimeConfig();
+  const token = process.client ? localStorage.getItem("auth_token") : "";
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("confirmation", JSON.stringify(confirmation));
+  return await $fetch<ReceiptConfirmationResultDto>(`${runtimeConfig.public.apiBase}/api/import/receipt-confirm`, {
+    method: "POST",
+    body: formData,
+    headers: token ? { Authorization: `Bearer ${token}` } : {}
+  });
 }
 
 /** Tipos de arquivo aceitos no upload universal. */
@@ -126,6 +201,7 @@ const CATEGORY_FUTURE = new Set(["financas"]);
 export interface RestaurantAiPhotoConfigDto {
   hasCustomKey: boolean;
   keyLast4Digits?: string | null;
+  provider: string;
   apiEndpoint?: string | null;
   model?: string | null;
   isUsingRestaurantConfig: boolean;
@@ -146,6 +222,7 @@ export interface TestRestaurantAiPhotoConfigResultDto {
 
 export interface UpdateRestaurantAiPhotoConfigDto {
   apiKey?: string | null;
+  provider?: string | null;
   apiEndpoint?: string | null;
   model?: string | null;
   clearKey?: boolean;
@@ -153,8 +230,45 @@ export interface UpdateRestaurantAiPhotoConfigDto {
 
 export interface TestRestaurantAiPhotoConfigRequestDto {
   overrideApiKey?: string | null;
+  overrideProvider?: string | null;
   overrideEndpoint?: string | null;
   overrideModel?: string | null;
+}
+
+export interface RestaurantAgentConfigDto {
+  hasApiKey: boolean;
+  keyLast4Digits?: string | null;
+  provider: string;
+  apiEndpoint?: string | null;
+  model?: string | null;
+}
+
+export interface UpdateRestaurantAgentConfigDto { apiKey?: string | null; provider?: string | null; apiEndpoint?: string | null; model?: string | null; clearKey?: boolean; }
+export interface TestRestaurantAgentConfigResultDto extends TestRestaurantAiPhotoConfigResultDto {}
+
+export const AI_PROVIDER_OPTIONS = [
+  { label: "OpenAI / Codex", value: "OpenAI" },
+  { label: "OpenCode Go", value: "OpenCodeGo" },
+  { label: "Google Gemini", value: "Gemini" },
+  { label: "Anthropic Claude", value: "Anthropic" },
+  { label: "DeepSeek", value: "DeepSeek" },
+  { label: "OpenRouter", value: "OpenRouter" },
+  { label: "Groq", value: "Groq" },
+  { label: "Mistral", value: "Mistral" }
+] as const;
+
+export function defaultAiModel(provider: string): string {
+  switch (provider) {
+    case "OpenAI": return "gpt-6.2-astra";
+    case "OpenCodeGo": return "deepseek-v4.1-flash";
+    case "Gemini": return "gemini-3.5-flash-lite";
+    case "Anthropic": return "claude-sonnet-4-5";
+    case "DeepSeek": return "deepseek-chat";
+    case "OpenRouter": return "openai/gpt-4o-mini";
+    case "Groq": return "llama-3.3-70b-versatile";
+    case "Mistral": return "mistral-small-latest";
+    default: return "";
+  }
 }
 
 export const GEMINI_DEFAULT_ENDPOINT = "https://generativelanguage.googleapis.com/v1";
@@ -247,6 +361,15 @@ export const aiConfigService = {
       req ?? null
     );
   }
+};
+
+export const agentConfigService = {
+  getMyRestaurant: () => jsonAuthRequest<RestaurantAgentConfigDto>("GET", "/api/me/restaurant/agent-config"),
+  updateMyRestaurant: (dto: UpdateRestaurantAgentConfigDto) => jsonAuthRequest<void>("PUT", "/api/me/restaurant/agent-config", dto),
+  testMyRestaurant: (req?: TestRestaurantAiPhotoConfigRequestDto) => jsonAuthRequest<TestRestaurantAgentConfigResultDto>("POST", "/api/me/restaurant/agent-config/test", req ?? null),
+  getByRestaurantId: (id: number) => jsonAuthRequest<RestaurantAgentConfigDto>("GET", `/api/restaurants/${id}/agent-config`),
+  updateByRestaurantId: (id: number, dto: UpdateRestaurantAgentConfigDto) => jsonAuthRequest<void>("PUT", `/api/restaurants/${id}/agent-config`, dto),
+  testByRestaurantId: (id: number, req?: TestRestaurantAiPhotoConfigRequestDto) => jsonAuthRequest<TestRestaurantAgentConfigResultDto>("POST", `/api/restaurants/${id}/agent-config/test`, req ?? null)
 };
 
 

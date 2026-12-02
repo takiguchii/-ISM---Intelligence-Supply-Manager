@@ -12,9 +12,10 @@ clientes de API; por isso não foi aplicada parcialmente nesta fase.
 
 ## Chave de IA por restaurante
 
-`Restaurant.PhotoImportApiKey` ainda é armazenada no banco para suportar
-configuração por restaurante. Os DTOs de leitura não retornam o segredo: só
-expõem se existe chave e, quando aplicável, seus quatro últimos caracteres.
+`Restaurant.PhotoImportApiKey` e `Restaurant.AgentApiKey` são armazenadas no
+banco para suportar a configuração por restaurante. Os DTOs de leitura não
+retornam os segredos: expõem somente se existe uma chave e, quando aplicável,
+seus quatro últimos caracteres.
 
 A evolução recomendada é cifrar o valor em repouso com chave gerenciada pelo
 ambiente (ou secret manager), mantendo-o fora de logs, DTOs genéricos e

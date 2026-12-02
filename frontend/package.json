@@ -6,7 +6,12 @@
     "dev": "nuxt dev --host 0.0.0.0 --port 3000",
     "build": "nuxt build",
     "preview": "nuxt preview --host 0.0.0.0 --port 3000",
-    "postinstall": "nuxt prepare"
+    "postinstall": "nuxt prepare",
+    "test:waiter": "node --test tests/unit/waiter.test.cjs",
+    "test:system-alerts": "node --experimental-strip-types --test tests/unit/systemAlerts.test.ts",
+    "test:kitchen": "node --test tests/unit/kitchen.test.cjs",
+    "test:confirmation": "node --test tests/unit/confirmation.test.cjs",
+    "test:cash": "node --test tests/unit/cash.test.cjs"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",

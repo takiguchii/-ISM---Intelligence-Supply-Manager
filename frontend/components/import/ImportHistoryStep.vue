@@ -61,11 +61,23 @@ const modalOpen = ref(false);
 const loadingDetail = ref(false);
 const detail = ref<ImportAuditDetailDto | null>(null);
 const detailErrorsPage = ref(1);
+const detailRecordsPage = ref(1);
+const detailRecordsPerPage = 50;
+const pagedProcessedRecords = computed(() =>
+  (detail.value?.processedRecords || []).slice(
+    (detailRecordsPage.value - 1) * detailRecordsPerPage,
+    detailRecordsPage.value * detailRecordsPerPage
+  )
+);
+const detailRecordsTotalPages = computed(() =>
+  Math.max(1, Math.ceil((detail.value?.processedRecords.length || 0) / detailRecordsPerPage))
+);
 
 const openDetail = async (id: string) => {
   modalOpen.value = true;
   loadingDetail.value = true;
   detailErrorsPage.value = 1;
+  detailRecordsPage.value = 1;
   detail.value = null;
   try {
     detail.value = await importService.detail(id);
@@ -218,7 +230,41 @@ const entityLabel = (e: string) =>
               <div class="p-3 rounded-xl bg-emerald-500/5 border border-emerald-500/20 text-xs text-emerald-300" v-if="detail.errors.length === 0">
                 Nenhuma falha registrada. Todos os registros foram processados com sucesso.
               </div>
-              <div v-else class="overflow-x-auto rounded-xl border border-zinc-800/60">
+              <section v-if="detail.processedRecords?.length" class="space-y-2">
+                <div class="flex items-center justify-between gap-3">
+                  <h3 class="text-sm font-semibold text-white">Itens enviados</h3>
+                  <span class="text-xs text-zinc-500">{{ detail.processedRecords.length }} item(ns)</span>
+                </div>
+                <div class="overflow-x-auto rounded-xl border border-zinc-800/60">
+                  <table class="w-full text-xs">
+                    <thead>
+                      <tr class="bg-zinc-900/60 text-zinc-400 uppercase tracking-widest">
+                        <th class="text-left px-3 py-2">Linha</th>
+                        <th class="text-left px-3 py-2">Item</th>
+                        <th class="text-left px-3 py-2">Dados enviados</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-zinc-800/60">
+                      <tr v-for="record in pagedProcessedRecords" :key="`${record.sourceRowNumber}-${record.entityId}`">
+                        <td class="px-3 py-2 font-mono text-zinc-400">{{ record.sourceRowNumber }}</td>
+                        <td class="px-3 py-2 font-medium text-white">{{ record.displayName }}</td>
+                        <td class="px-3 py-2 text-zinc-300">{{ record.summary || `ID ${record.entityId}` }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <div v-if="detailRecordsTotalPages > 1" class="flex items-center justify-between px-3 py-2 border-t border-zinc-800/60 bg-zinc-900/40">
+                    <span class="text-xs text-zinc-400">Página {{ detailRecordsPage }} de {{ detailRecordsTotalPages }}</span>
+                    <div class="flex gap-2">
+                      <button class="px-3 py-1 rounded-md bg-zinc-800 border border-zinc-700/60 text-zinc-200 text-xs" :disabled="detailRecordsPage <= 1" @click="detailRecordsPage--">Anterior</button>
+                      <button class="px-3 py-1 rounded-md bg-zinc-800 border border-zinc-700/60 text-zinc-200 text-xs" :disabled="detailRecordsPage >= detailRecordsTotalPages" @click="detailRecordsPage++">Próxima</button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+              <p v-else-if="detail.recordsSucceeded > 0" class="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-xs text-zinc-400">
+                Esta importação é anterior ao registro dos itens enviados; o histórico antigo não possui os nomes das linhas processadas.
+              </p>
+              <div v-if="detail.errors.length > 0" class="overflow-x-auto rounded-xl border border-zinc-800/60">
                 <table class="w-full text-xs">
                   <thead>
                     <tr class="bg-zinc-900/60 text-zinc-400 uppercase tracking-widest">
